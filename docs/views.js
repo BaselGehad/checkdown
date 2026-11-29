@@ -65,7 +65,7 @@ async function runImport(files) {
   const stepEl = el('div', { class: 'card', style: 'text-align:center' }, '…');
   c.append(el('div', { class: 'spin' }), stepEl);
   app.append(c);
-  const batch = await importFiles(files, (p, n) => stepEl.textContent = t('parseStep', { n: p, total: n }));
+  const batch = await importFiles(files, (p, n, ocr) => stepEl.textContent = t(ocr ? 'ocrStep' : 'parseStep', { n: p, total: n }));
   confirmView(app, batch);
 }
 
@@ -99,7 +99,7 @@ function confirmView(app, batch) {
 
   const warns = [];
   if (batch.cover && !batch.packName) warns.push('Pack name not found on page 1 — please type it.');
-  for (const w of batch.warnings) warns.push(w.key === 'scanned' ? `${w.file} p.${w.page}: looks scanned, could not read it.` : `${w.file} p.${w.page}: ${w.key}`);
+  for (const w of batch.warnings) warns.push(w.key === 'scanned' ? `${w.file} p.${w.page}: looks scanned, could not read it.` : w.key === 'ocrLow' ? `${w.file} p.${w.page}: ${t('ocrLow')}` : `${w.file} p.${w.page}: ${w.key}`);
   for (const iso of batch.isos) for (const w of iso.warnings)
     warns.push(w.key === 'spoolCount' ? `${iso.id}: ${t('spools')} ${w.found}/${w.stated}` : `${iso.id}: ${w.key}`);
   if (warns.length) c.append(el('div', { class: 'card flat' },

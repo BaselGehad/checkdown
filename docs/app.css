@@ -238,4 +238,14 @@ textarea { min-height: 84px; resize: vertical; }
   .app-header, .no-print, .mark-btns, .sticky-bottom { display: none !important; }
   body, #app { background: #fff; color: #000; max-width: none; }
   .card, .item-card, .list-row { box-shadow: none; border: 1px solid #bbb; break-inside: avoid; }
-                  }
+}
+
+/* first-run intro */
+.intro-backdrop { position: fixed; inset: 0; background: var(--bg); opacity: .55; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 60; }
+.intro-card { position: fixed; z-index: 61; inset: auto 16px 50% 16px; transform: translateY(50%); max-width: 420px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px 20px 16px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.intro-card img { width: 52px; height: 52px; display: block; margin: 0 auto 10px; }
+.intro-title { text-align: center; font-weight: 700; font-size: 1.05rem; margin-bottom: 14px; }
+.intro-step { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: .88rem; line-height: 1.45; }
+.intro-num { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: .78rem; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.intro-actions { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.link-btn { background: none; border: none; color: var(--ink-soft); font-size: .85rem; padding: 8px; cursor: pointer; }

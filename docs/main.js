@@ -1,0 +1,179 @@
+// CheckDown boot + hash router + PDF loading + import flow.
+import { t, setLang, getLang } from './i18n.js';
+import { store, settings, applySettings } from './store.js';
+import { parseFile } from './parser.js';
+import * as V from './views.js';
+
+applySettings();
+
+// ---------- tiny dom helper ----------
+export function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  if (attrs) for (const k in attrs) {
+    if (k === 'class') n.className = attrs[k];
+    else if (k === 'html') n.innerHTML = attrs[k];
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
+    else n.setAttribute(k, attrs[k]);
+  }
+  for (const kid of kids.flat(9)) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+}
+export function toast(msg) {
+  const d = el('div', { class: 'toast' }, msg);
+  document.body.append(d);
+  setTimeout(() => d.remove(), 2200);
+}
+const ICONS = {
+  back: '<svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5-1.8 1.8L4.4 12l9.3-9.3z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M9.5 16.2 5.8 12.5l-1.4 1.4 5.1 5.1 10-10-1.4-1.4z"/></svg>',
+  cross: '<svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="M9 5.5 15.5 12 9 18.5l1.8 1.8 8.3-8.3-8.3-8.3z"/></svg>',
+  spool: '<svg viewBox="0 0 24 24"><path d="M4 8h12a4 4 0 0 1 0 8H4v-2h12a2 2 0 0 0 0-4H4zM3 6h2v12H3z"/></svg>',
+  weld: '<svg viewBox="0 0 24 24"><path d="M13 2 5 13h5l-1 9 8-11h-5z"/></svg>',
+  valve: '<svg viewBox="0 0 24 24"><path d="M11 3h2v4h-2zM8 5h8v2H8zM4 11h16l-3 8H7z"/></svg>',
+  fitting: '<svg viewBox="0 0 24 24"><path d="M4 10h8a4 4 0 0 1 4 4v6h-4v-6a1 1 0 0 0-1-1H4z"/></svg>',
+  support: '<svg viewBox="0 0 24 24"><path d="M11 3h2v8h-2zM5 11h14v3H5zM7 14h2v7H7zm8 0h2v7h-2z"/></svg>',
+  blind: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>',
+  report: '<svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM8 12h8v2H8zm0 4h8v2H8z"/></svg>',
+  lang: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm7 9h-3a15 15 0 0 0-1.2-5.3A8 8 0 0 1 19 11zM12 4a13 13 0 0 1 1.7 7h-3.4A13 13 0 0 1 12 4zM5 13h3c.2 2.3.7 4 1.2 5.3A8 8 0 0 1 5 13zm3-2H5a8 8 0 0 1 4.2-5.3A15 15 0 0 0 8 11zm4 9a13 13 0 0 1-1.7-7h3.4A13 13 0 0 1 12 20zm2.8-1.7c.5-1.3 1-3 1.2-5.3h3a8 8 0 0 1-4.2 5.3z"/></svg>',
+  theme: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.5-.5-1-1-1a3 3 0 0 1-3-3c0-.5-.5-1-1-1a4 4 0 0 1-4-4z"/></svg>',
+  upload: '<svg viewBox="0 0 24 24"><path d="M12 3l5 5h-3v6h-4V8H7zM5 19h14v2H5z"/></svg>',
+  data: '<svg viewBox="0 0 24 24"><path d="M12 3C7 3 4 5 4 7v10c0 2 3 4 8 4s8-2 8-4V7c0-2-3-4-8-4zm0 2c4.4 0 6 1.3 6 2s-1.6 2-6 2-6-1.3-6-2 1.6-2 6-2zm-6 6.2C7 12.3 9.3 13 12 13s5-.7 6-1.8V15c0 .7-1.6 2-6 2s-6-1.3-6-2z"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><path d="M11 10h2v8h-2zm0-6h2v2h-2zm1-2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/></svg>',
+  reverse: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v2zm10 10H7v-3l-4 4 4 4v-3h12v-2z"/></svg>',
+};
+export const icon = n => ICONS[n] || '';
+
+// ---------- header ----------
+export function header({ title, sub, back, progress }) {
+  const h = el('div', { class: 'app-header' });
+  const row = el('div', { class: 'row' });
+  if (back) row.append(el('button', { class: 'icon-btn back-btn', 'aria-label': t('back'), onclick: () => location.hash = back, html: icon('back') }));
+  row.append(el('button', { class: 'icon-btn', 'aria-label': t('menu'), onclick: openMenu, html: icon('menu') }));
+  const tw = el('div', { class: 'grow', style: 'flex:1;min-width:0' });
+  tw.append(el('h1', {}, title));
+  if (sub) tw.append(el('div', { class: 'sub num' }, sub));
+  row.append(tw);
+  h.append(row);
+  if (progress) {
+    h.append(el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${progress.pct}%` })));
+    h.append(el('div', { class: 'progress-label' }, progress.label));
+  }
+  return h;
+}
+
+// ---------- side menu ----------
+function openMenu() {
+  const root = document.getElementById('overlay-root');
+  const close = () => root.innerHTML = '';
+  const menuEl = el('div', { class: 'side-menu' },
+    el('div', { class: 'menu-head' },
+      el('img', { src: 'logo.svg', alt: 'CheckDown' }),
+      el('div', {}, el('div', { style: 'font-weight:700' }, 'CheckDown'), el('div', { style: 'font-size:.78rem;opacity:.8' }, t('tagline')))),
+    el('div', { class: 'menu-body' },
+      el('button', { class: 'menu-item', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); close(); route(); }, html: icon('lang') }, t('language')),
+      el('button', { class: 'menu-item', onclick: () => { settings.theme = settings.theme === 'dark' ? 'light' : 'dark'; close(); }, html: icon('theme') }, t('theme')),
+      el('button', { class: 'menu-item', onclick: () => { settings.palette = settings.palette === 'blue' ? 'instinct' : 'blue'; close(); }, html: icon('theme') }, t('palette')),
+      el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
+      el('button', { class: 'menu-item', onclick: () => { close(); exportBackup(); }, html: icon('data') }, t('exportData')),
+      el('button', { class: 'menu-item', onclick: () => { close(); importBackup(); }, html: icon('upload') }, t('importData')),
+      el('button', { class: 'menu-item', onclick: async () => { close(); if (confirm(t('clearSure'))) { await store.clearAll(); location.hash = '#/'; route(); } }, html: icon('cross') }, t('clearData')),
+    ),
+    el('div', { class: 'menu-footer', html: 'Made with all 💕 by <a href="https://baselgehad.github.io/" target="_blank" rel="noopener">Bassel Gehad</a><br>© 2026. All rights reserved.' }),
+  );
+  root.append(el('div', { class: 'menu-backdrop', onclick: close }), menuEl);
+}
+
+// ---------- backup ----------
+async function exportBackup() {
+  const data = { v: 1, at: new Date().toISOString(), tabs: await store.allTabs(), isos: await store.allIsos(), reviews: await store.allReviews() };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: 'checkdown-backup.json' });
+  a.click(); toast(t('exportDone'));
+}
+function importBackup() {
+  const inp = el('input', { type: 'file', accept: '.json' });
+  inp.onchange = async () => {
+    try {
+      const data = JSON.parse(await inp.files[0].text());
+      for (const tab of data.tabs || []) await store.putTab(tab);
+      for (const iso of data.isos || []) await store.putIso(iso);
+      for (const r of data.reviews || []) await store.putReview(r);
+      toast(t('imported')); route();
+    } catch (e) { alert(e.message); }
+  };
+  inp.click();
+}
+
+// ---------- PDF loading ----------
+async function readPdf(file, onStep) {
+  const buf = await file.arrayBuffer();
+  const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    onStep && onStep(p, doc.numPages);
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    pages.push({
+      page: p, w: page.view[2], h: page.view[3],
+      items: tc.items.filter(i => i.str.trim()).map(i => ({
+        s: i.str, x: Math.round(i.transform[4] * 10) / 10, y: Math.round(i.transform[5] * 10) / 10,
+        w: Math.round(i.width * 10) / 10, h: Math.round(i.height * 10) / 10,
+      })),
+    });
+  }
+  return pages;
+}
+
+export async function importFiles(files, onStep) {
+  const batch = { isos: [], warnings: [], packName: null, cover: false, files: files.length };
+  for (const f of files) {
+    try {
+      const pages = await readPdf(f, onStep);
+      const r = parseFile(pages, f.name);
+      batch.isos.push(...r.isos);
+      batch.warnings.push(...r.warnings.map(w => ({ ...w, file: f.name })));
+      if (r.cover) { batch.cover = true; if (r.packName) batch.packName = r.packName; }
+    } catch (e) {
+      batch.warnings.push({ file: f.name, key: 'readFail', msg: e.message });
+    }
+  }
+  batch.type = batch.cover ? 'pack' : (files.length > 1 ? 'group' : 'single');
+  return batch;
+}
+
+export async function saveBatch(batch, tabName) {
+  const tabId = 'tab-' + Date.now();
+  const isoIds = [];
+  for (const iso of batch.isos) {
+    iso.tabId = tabId;
+    await store.putIso(iso);
+    if (!(await store.getReview(iso.id)).sheets) await store.putReview({ id: iso.id, items: {}, sheets: {} });
+    isoIds.push(iso.id);
+  }
+  await store.putTab({ id: tabId, name: tabName, createdAt: Date.now(), isoIds });
+  return tabId;
+}
+
+// ---------- router ----------
+const app = document.getElementById('app');
+export async function route() {
+  const hash = location.hash || '#/';
+  const parts = hash.slice(2).split('/');
+  app.innerHTML = '';
+  try {
+    if (parts[0] === '' ) await V.home(app);
+    else if (parts[0] === 'tab') await V.tabView(app, parts[1]);
+    else if (parts[0] === 'sub') await V.subView(app, parts[1], decodeURIComponent(parts[2] || ''));
+    else if (parts[0] === 'iso') await V.isoView(app, decodeURIComponent(parts[1]));
+    else if (parts[0] === 'sheet') await V.sheetView(app, decodeURIComponent(parts[1]), +parts[2], parts[3]);
+    else if (parts[0] === 'report') await V.reportView(app, decodeURIComponent(parts[1]));
+    else await V.home(app);
+  } catch (e) {
+    app.append(el('div', { class: 'content' }, el('div', { class: 'card' }, 'Error: ' + e.message)));
+    console.error(e);
+  }
+}
+window.addEventListener('hashchange', route);
+route();

@@ -1,0 +1,8 @@
+# Never commit project data
+*.pdf
+*.xls
+*.xlsx
+*.xlsb
+*.dwg
+data/
+iso/

@@ -42,6 +42,7 @@ const ICONS = {
   data: '<svg viewBox="0 0 24 24"><path d="M12 3C7 3 4 5 4 7v10c0 2 3 4 8 4s8-2 8-4V7c0-2-3-4-8-4zm0 2c4.4 0 6 1.3 6 2s-1.6 2-6 2-6-1.3-6-2 1.6-2 6-2zm-6 6.2C7 12.3 9.3 13 12 13s5-.7 6-1.8V15c0 .7-1.6 2-6 2s-6-1.3-6-2z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><path d="M11 10h2v8h-2zm0-6h2v2h-2zm1-2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/></svg>',
   reverse: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v2zm10 10H7v-3l-4 4 4 4v-3h12v-2z"/></svg>',
+  palette: '<svg viewBox="0 0 24 24"><path d="M12 2s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/></svg>',
 };
 export const icon = n => ICONS[n] || '';
 
@@ -50,11 +51,13 @@ export function header({ title, sub, back, progress }) {
   const h = el('div', { class: 'app-header' });
   const row = el('div', { class: 'row' });
   if (back) row.append(el('button', { class: 'icon-btn back-btn', 'aria-label': t('back'), onclick: () => location.hash = back, html: icon('back') }));
-  row.append(el('button', { class: 'icon-btn', 'aria-label': t('menu'), onclick: openMenu, html: icon('menu') }));
   const tw = el('div', { class: 'grow', style: 'flex:1;min-width:0' });
   tw.append(el('h1', {}, title));
   if (sub) tw.append(el('div', { class: 'sub num' }, sub));
   row.append(tw);
+  row.append(el('button', { class: 'icon-btn', 'aria-label': t('language'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); route(); }, html: icon('lang') }));
+  row.append(el('button', { class: 'icon-btn', 'aria-label': t('theme'), onclick: () => { settings.theme = settings.theme === 'dark' ? 'light' : 'dark'; }, html: icon('theme') }));
+  row.append(el('button', { class: 'icon-btn', 'aria-label': t('menu'), onclick: openMenu, html: icon('menu') }));
   h.append(row);
   if (progress) {
     h.append(el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${progress.pct}%` })));
@@ -74,9 +77,7 @@ function openMenu() {
     el('div', { class: 'menu-body' },
       el('button', { class: 'menu-item', onclick: () => { close(); V.pickFiles(); }, html: icon('upload') }, t('add')),
       el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
-      el('button', { class: 'menu-item', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); close(); route(); }, html: icon('lang') }, t('language')),
-      el('button', { class: 'menu-item', onclick: () => { settings.theme = settings.theme === 'dark' ? 'light' : 'dark'; close(); }, html: icon('theme') }, t('theme')),
-      el('button', { class: 'menu-item', onclick: () => { settings.palette = settings.palette === 'blue' ? 'instinct' : 'blue'; close(); }, html: icon('theme') }, t('palette')),
+      el('button', { class: 'menu-item', onclick: () => { settings.palette = settings.palette === 'blue' ? 'instinct' : 'blue'; close(); }, html: icon('palette') }, t('palette')),
       el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
       el('button', { class: 'menu-item', onclick: () => { close(); exportBackup(); }, html: icon('data') }, t('exportData')),
       el('button', { class: 'menu-item', onclick: () => { close(); importBackup(); }, html: icon('upload') }, t('importData')),
@@ -127,38 +128,50 @@ function importBackup() {
 }
 
 // ---------- PDF loading ----------
-let tessPromise = null;
+let tessWorkerPromise = null;
 function loadTesseract() {
-  if (window.Tesseract) return Promise.resolve(window.Tesseract);
-  if (!tessPromise) tessPromise = new Promise((res, rej) => {
+  if (!tessWorkerPromise) tessWorkerPromise = new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-    s.onload = () => res(window.Tesseract);
-    s.onerror = () => { tessPromise = null; rej(new Error('OCR library could not load')); };
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js';
+    s.onload = async () => {
+      try { res(await window.Tesseract.createWorker('eng')); }
+      catch (e) { tessWorkerPromise = null; rej(e); }
+    };
+    s.onerror = () => { tessWorkerPromise = null; rej(new Error('OCR library could not load')); };
     document.head.append(s);
   });
-  return tessPromise;
+  return tessWorkerPromise;
+}
+async function terminateTesseract() {
+  if (!tessWorkerPromise) return;
+  try { (await tessWorkerPromise).terminate(); } catch (e) {}
+  tessWorkerPromise = null;
 }
 
 async function ocrPage(page) {
-  const T = await loadTesseract();
-  const scale = 2.5;
+  const worker = await loadTesseract();
+  const scale = 3;
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = viewport.width; canvas.height = viewport.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  const res = await T.recognize(canvas, 'eng');
-  const words = (res.data.words || []).filter(w => w.text && w.text.trim());
-  const items = words.map(w => ({
-    s: w.text.trim(),
-    x: Math.round(w.bbox.x0 / scale * 10) / 10,
-    y: Math.round((viewport.height - w.bbox.y1) / scale * 10) / 10,
-    w: Math.round((w.bbox.x1 - w.bbox.x0) / scale * 10) / 10,
-    h: Math.round((w.bbox.y1 - w.bbox.y0) / scale * 10) / 10,
-    conf: (w.confidence || 0) / 100,
+  const res = await worker.recognize(canvas, {}, { tsv: true });
+  const rows = (res.data.tsv || '').split('\n').slice(1).map(l => l.split('\t'));
+  const words = rows.filter(r => r[0] === '5' && r[11] && r[11].trim());
+  // Work in the displayed frame (rotation already applied by the viewport),
+  // y measured from the bottom, then normalize to the 1684x1191 reference grid the parser is tuned to.
+  const dispW = viewport.width / scale, dispH = viewport.height / scale;
+  const fx = 1684 / dispW, fy = 1191 / dispH;
+  const items = words.map(r => ({
+    s: r[11].trim(),
+    x: Math.round(+r[6] / scale * fx * 10) / 10,
+    y: Math.round((dispH - (+r[7] + +r[9]) / scale) * fy * 10) / 10,
+    w: Math.round(+r[8] / scale * fx * 10) / 10,
+    h: Math.round(+r[9] / scale * fy * 10) / 10,
+    conf: Math.max(0, +r[10]) / 100,
   }));
-  const avg = words.length ? words.reduce((a, w) => a + (w.confidence || 0), 0) / words.length / 100 : 0;
-  return { items, avg };
+  const avg = items.length ? items.reduce((a, w) => a + w.conf, 0) / items.length : 0;
+  return { items, avg, w: 1684, h: 1191 };
 }
 
 async function readPdf(file, onStep) {
@@ -177,7 +190,7 @@ async function readPdf(file, onStep) {
       try {
         onStep && onStep(p, doc.numPages, true);
         const o = await ocrPage(page);
-        if (o.items.length >= 20) { pages.push({ page: p, w: page.view[2], h: page.view[3], items: o.items, ocr: true, ocrConf: o.avg }); continue; }
+        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg }); continue; }
       } catch (e) { /* keep as unreadable below */ }
     }
     pages.push({ page: p, w: page.view[2], h: page.view[3], items });
@@ -199,6 +212,7 @@ export async function importFiles(files, onStep) {
     }
   }
   batch.type = batch.cover ? 'pack' : (files.length > 1 ? 'group' : 'single');
+  terminateTesseract();
   return batch;
 }
 

@@ -26,9 +26,11 @@ export async function home(app) {
   const isos = await store.allIsos();
   const reviews = Object.fromEntries((await store.allReviews()).map(r => [r.id, r]));
 
-  const up = el('button', { class: 'big-btn', html: icon('upload') }, t('upload'));
+  const up = el('button', { class: 'upload-zone', html: icon('upload') },
+    el('span', { class: 'uz-title' }, t('upload')),
+    el('span', { class: 'uz-sub' }, t('uploadHint')));
   up.onclick = pickFiles;
-  c.append(up, el('div', { class: 'card flat', style: 'text-align:center;font-size:.85rem;color:var(--ink-soft)' }, t('uploadHint')));
+  c.append(up);
 
   if (!tabs.length) {
     c.append(el('div', { class: 'empty' }, el('img', { src: 'logo.svg', alt: '' }), el('div', {}, t('noTabs'))));
@@ -98,8 +100,8 @@ function confirmView(app, batch) {
   }
 
   const warns = [];
-  if (batch.cover && !batch.packName) warns.push('Pack name not found on page 1 — please type it.');
-  for (const w of batch.warnings) warns.push(w.key === 'scanned' ? `${w.file} p.${w.page}: looks scanned, could not read it.` : w.key === 'ocrLow' ? `${w.file} p.${w.page}: ${t('ocrLow')}` : `${w.file} p.${w.page}: ${w.key}`);
+  if (batch.cover && !batch.packName) warns.push(t('packNameMissing'));
+  for (const w of batch.warnings) warns.push(`${w.file} p.${w.page}: ${t(w.key === 'scanned' ? 'scannedMsg' : w.key === 'ocrLow' ? 'ocrLow' : w.key === 'noTitle' ? 'noTitleMsg' : null) || w.msg || w.key}`);
   for (const iso of batch.isos) for (const w of iso.warnings)
     warns.push(w.key === 'spoolCount' ? `${iso.id}: ${t('spools')} ${w.found}/${w.stated}` : `${iso.id}: ${w.key}`);
   if (warns.length) c.append(el('div', { class: 'card flat' },
@@ -107,7 +109,7 @@ function confirmView(app, batch) {
     el('ul', { class: 'warn-list' }, warns.map(w => el('li', {}, w)))));
 
   if (!batch.isos.length) {
-    c.append(el('div', { class: 'empty' }, 'No ISO could be read from these files.'));
+    c.append(el('div', { class: 'empty' }, t('noIsoRead')));
     app.append(c); return;
   }
   const go = el('button', { class: 'big-btn' }, t('confirmGo'));
@@ -490,4 +492,4 @@ export async function reportView(app, idRaw) {
   pdfBtn.onclick = () => { toast(t('printHint')); setTimeout(() => window.print(), 600); };
   c.append(el('div', { class: 'sticky-bottom' }, pdfBtn), copyBtn);
   app.append(c);
-}
+    }

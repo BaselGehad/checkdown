@@ -1,0 +1,264 @@
+// CheckDown ISO parser. Pure functions over pdf.js text items: {s, x, y, w, h} (PDF coords, y up).
+// Works in the browser (app) and in Node (tests). No DOM, no pdf.js here.
+
+const RX = {
+  isoFull: /^(\d?[A-Z0-9]{3,})-?([A-Z]{2,4})-?(\d?[A-Z]{0,3}\d{5,})-?(\d{4})$/,
+  isoRefSame: /^[A-Z]{2,4}-\d?[A-Z]{0,3}\d{5,}-\d{4}$/,          // INA-1B03618717-0001
+  isoRefOther: /^\d[A-Z0-9]{3,}-[A-Z]{2,4}-\d?[A-Z]{0,3}\d{5,}-\d{4}$/, // 1B03A02-INA-...
+  spoolLabel: /SP(\d{3})$/,
+  support: /\bMG\d{2}-\d+-SS\b/,
+  vent: /\bV[HN]\d+-PC\b/,
+  int: /^\d{1,2}$/,
+  coord: /^[WN]$|^EL\./,
+  rev: /^\d{1,2}[A-Z]?$/,
+};
+const BOM = { posX: [1130, 1160], descX: [1155, 1175], identX: [1465, 1500], diaX: [1550, 1575], qtyX: [1595, 1620], minX: 1120 };
+const SKETCH_MAX_X = 1120;
+
+const near = (a, b, dx, dy) => Math.abs(a.x - b.x) <= dx && Math.abs(a.y - b.y) <= dy;
+const isInt = s => /^\d+$/.test(s);
+
+function titleBlock(page) {
+  const its = page.items;
+  const idLabel = its.find(i => /ISOMETRIC\s*ID/i.test(i.s));
+  if (!idLabel) return null;
+  const idVal = its.find(i => i.x > idLabel.x && near(i, idLabel, 400, 4) && /-/.test(i.s) && /\d{5,}/.test(i.s));
+  // label row: UNIT SERVICE SEQUENCE SUBLINE SHEET OF SHEETS REV (y below id), values row below it
+  const labRow = its.filter(i => /^(UNIT|SERVICE|SEQUENCE|SEQUENCE N\. SUBLINE|SUBLINE|SHEET|OF SHEETS|REV)$/i.test(i.s) && i.y < idLabel.y - 8 && i.y > idLabel.y - 45);
+  const rowY = labRow.length ? Math.min(...labRow.map(i => i.y)) : idLabel.y - 30;
+  const valY = rowY - 16;
+  const vals = its.filter(i => Math.abs(i.y - valY) < 12 && i.x > 1350).sort((a, b) => a.x - b.x);
+  const lab = n => labRow.find(i => i.s.toUpperCase().startsWith(n));
+  const valUnder = label => {
+    if (!label) return null;
+    const c = vals.filter(v => Math.abs(v.x - label.x) < 40)
+      .sort((a, b) => Math.abs(a.x - label.x) - Math.abs(b.x - label.x));
+    return c.length ? c[0].s : null;
+  };
+  // values row is x-ordered: unit, service, seq, subline, sheet, ofSheets, rev (Technip template).
+  // Anchor on the 4-digit subline value and read around it (labels merge as 'SEQUENCE N. SUBLINE').
+  const k = vals.findIndex(v => /^\d{4}$/.test(v.s));
+  const sublineVal = k >= 0 ? vals[k].s : null;
+  const pick = off => (k >= 0 && vals[k + off]) ? vals[k + off].s : null;
+  const line = its.find(i => /"-[A-Z]{2,4}-/.test(i.s) && near(i, idLabel, 420, 6));
+  return {
+    isoId: idVal ? idVal.s.replace(/\s/g, '') : null,
+    lineNo: line ? line.s.trim() : null,
+    unit: pick(-3) || valUnder(lab('UNIT')), service: pick(-2) || valUnder(lab('SERVICE')),
+    seq: pick(-1) || valUnder(lab('SEQUENCE')), subline: sublineVal,
+    sheet: +(pick(1) || valUnder(lab('SHEET')) || 0) || null,
+    sheets: +(pick(2) || valUnder(lab('OF SHEETS')) || 0) || null,
+    rev: pick(3) || valUnder(lab('REV')),
+  };
+}
+
+function headerInfo(page) {
+  // top band: P&ID / SPEC / SPEC MAT / RATING / pressures ... values row
+  const its = page.items.filter(i => i.y > page.h - 90);
+  const pid = its.find(i => /PID/i.test(i.s));
+  if (!pid) return {};
+  const row = its.filter(i => Math.abs(i.y - pid.y) < 8).sort((a, b) => a.x - b.x);
+  const txt = row.map(i => i.s.trim());
+  const join = txt.join(' ').replace(/\s+/g, ' ');
+  const grab = (rx) => { const m = join.match(rx); return m ? m[0] : null; };
+  // second row (some sheets split into two visual rows)
+  const row2 = its.filter(i => Math.abs(i.y - pid.y - 9) < 5).sort((a, b) => a.x - b.x).map(i => i.s.trim()).join(' ');
+  const all = (join + ' ' + row2).replace(/\s+/g, ' ');
+  return {
+    pid: pid.s.replace(/\s/g, ''),
+    spec: grab(/AS\d{2}A\d{2,}/) || null,
+    material: grab(/SS\s?\d{3}\s?\/\s?\d{3}L?|CS|A\d{3}\s?Gr\.?\s?[A-Z0-9]+/i) || null,
+    rating: grab(/\d{3,4}\s?lbs/i) || null,
+    raw: all,
+  };
+}
+
+function bom(page) {
+  const its = page.items.filter(i => i.x >= BOM.minX && i.y > 240 && i.y < page.h - 95);
+  const posIts = its.filter(i => RX.int.test(i.s) && i.x >= BOM.posX[0] && i.x <= BOM.posX[1]);
+  const rows = [];
+  for (const p of posIts) {
+    const band = its.filter(i => Math.abs(i.y - p.y) < 4).sort((a, b) => a.x - b.x);
+    const at = (r) => { const c = band.filter(i => i.x >= r[0] && i.x <= r[1]); return c.length ? c.map(i => i.s).join(' ') : null; };
+    const desc = at(BOM.descX);
+    if (desc && /TOTAL|SPOOLS/i.test(desc)) continue;
+    if (!desc && !at(BOM.identX)) continue;
+    rows.push({ pos: +p.s, desc: desc || '', ident: at(BOM.identX), dia: at(BOM.diaX), qty: at(BOM.qtyX), y: p.y });
+  }
+  // wrapped description lines: desc column text below a row, above the next row
+  rows.sort((a, b) => b.y - a.y);
+  for (let i = 0; i < rows.length; i++) {
+    const top = rows[i].y, bot = i + 1 < rows.length ? rows[i + 1].y : 240;
+    const extra = page.items.filter(i => i.x >= BOM.descX[0] && i.x < 1560 && i.y < top - 5 && i.y > bot + 2 && !/^\d+$/.test(i.s))
+      .sort((a, b) => b.y - a.y).map(i => i.s);
+    if (extra.length) rows[i].desc = (rows[i].desc + ' ' + extra.join(' ')).replace(/\s+/g, ' ').trim();
+  }
+  const totL = page.items.find(i => /TOTAL NUMBER OF SPOOLS/i.test(i.s));
+  let totalSpools = null;
+  if (totL) {
+    const v = page.items.find(i => i.x > totL.x && near(i, totL, 200, 5) && isInt(i.s));
+    if (v) totalSpools = +v.s;
+  }
+  return { rows: rows.sort((a, b) => a.pos - b.pos), totalSpools };
+}
+
+function kindOf(desc) {
+  const d = desc.toLowerCase();
+  if (/gat |gate|globe|ball |chk|check v|butterfly|needle|plug v/.test(d)) return 'valve';
+  if (/gasket|^gk|camprofile/.test(d)) return 'gasket';
+  if (/blt|bolt|nut/.test(d)) return 'bolting';
+  if (/spect|blind|\bsb\b/.test(d)) return 'blind';
+  if (/pipes? \(length|nipple|^nip/.test(d)) return 'pipe';
+  return 'fitting'; // elbow, tee, coupling, swage, cap, flange, reducer...
+}
+
+function shortDesc(desc) {
+  // first phrase of a BOM description, humanized
+  const first = desc.split(',')[0].replace(/\+$/, '').trim();
+  return first.length > 40 ? first.slice(0, 40) : first;
+}
+
+function sketch(page, bomRows) {
+  const its = page.items.filter(i => i.x < SKETCH_MAX_X && i.y > 200 && i.y < page.h - 80 && i.s.length < 60);
+  const used = new Set();
+  const items = [], conts = [];
+
+  // spool labels
+  for (const i of its) {
+    const m = i.s.match(RX.spoolLabel);
+    if (m) { items.push({ kind: 'spool', label: 'SP' + m[1], sub: i.s, x: i.x, y: i.y, conf: 1 }); used.add(i); }
+  }
+  // continuations / connections
+  for (const i of its) {
+    if (!/^(CONT|CONN)\.?$/i.test(i.s)) continue;
+    const block = its.filter(o => near(o, i, 120, 75) && o.y <= i.y + 20).sort((a, b) => b.y - a.y || a.x - b.x);
+    block.forEach(o => used.add(o));
+    const txt = block.map(o => o.s);
+    const coords = {};
+    for (let k = 0; k < txt.length; k++) {
+      if (/^W$/.test(txt[k]) && isInt(txt[k + 1] || '')) coords.w = txt[k + 1];
+      if (/^N$/.test(txt[k]) && isInt(txt[k + 1] || '')) coords.n = txt[k + 1];
+      if (/^EL\./.test(txt[k])) coords.el = txt[k];
+    }
+    if (/^CONN/i.test(i.s)) {
+      const equip = txt.find(s => /^\d?[A-Z0-9]{2,}-[A-Z]{2}-\d+/.test(s));
+      const nz = txt.findIndex(s => /^Nozzle:?$/i.test(s));
+      conts.push({ type: 'conn', equipment: equip || null, nozzle: nz >= 0 ? txt[nz + 1] : null, coords, x: i.x, y: i.y });
+    } else {
+      const other = txt.find(s => RX.isoRefOther.test(s));
+      const same = txt.find(s => RX.isoRefSame.test(s));
+      conts.push({ type: 'cont', target: other || same || null, otherIso: !!other, coords, x: i.x, y: i.y });
+    }
+  }
+  // welds: FW label + nearest small integer
+  for (const i of its) {
+    if (used.has(i) || !/^FW[A-Z]*$/i.test(i.s)) continue;
+    used.add(i);
+    let num = null, best = 1e9;
+    for (const o of its) {
+      if (used.has(o) || !isInt(o.s) || +o.s > 99) continue;
+      const d = Math.hypot(o.x - i.x, o.y - i.y);
+      if (d < 75 && d < best) { best = d; num = o; }
+    }
+    if (num) used.add(num);
+    items.push({ kind: 'weld', label: i.s.toUpperCase() + (num ? '-' + num.s : ''), sub: 'field weld', x: i.x, y: i.y, conf: num ? 1 : 0.5 });
+  }
+  // supports and vents
+  for (const i of its) {
+    if (used.has(i)) continue;
+    if (RX.support.test(i.s)) {
+      used.add(i);
+      const tag = its.find(o => !used.has(o) && /^S\d{1,2}$/.test(o.s) && Math.hypot(o.x - i.x, o.y - i.y) < 90);
+      if (tag) used.add(tag);
+      items.push({ kind: 'support', label: tag ? tag.s : i.s, sub: i.s, x: i.x, y: i.y, conf: 0.8 });
+    } else if (RX.vent.test(i.s)) {
+      used.add(i);
+      items.push({ kind: 'valve', label: i.s, sub: 'vent', x: i.x, y: i.y, conf: 0.9 });
+    }
+  }
+  // BOM callouts in sketch
+  const maxPos = bomRows.length ? Math.max(...bomRows.map(r => r.pos)) : 0;
+  for (const i of its) {
+    if (used.has(i) || !isInt(i.s)) continue;
+    const pos = +i.s;
+    if (pos < 1 || pos > maxPos) continue;
+    const row = bomRows.find(r => r.pos === pos);
+    if (!row) continue;
+    const k = kindOf(row.desc);
+    if (k === 'pipe' || k === 'gasket' || k === 'bolting') continue; // parts of joints, not walkdown items
+    used.add(i);
+    items.push({ kind: k === 'valve' || k === 'blind' ? k : 'fitting', label: shortDesc(row.desc), sub: (row.dia ? row.dia + '"' : '') + (row.ident ? ' · ' + row.ident : ''), pos, x: i.x, y: i.y, conf: 0.75 });
+  }
+  return { items, conts };
+}
+
+// nearest-neighbor path from an endpoint, for flow order
+export function orderItems(points, startAt) {
+  if (points.length < 3) return points.slice();
+  const cx = points.reduce((a, p) => a + p.x, 0) / points.length;
+  const cy = points.reduce((a, p) => a + p.y, 0) / points.length;
+  let start = points[0], best = -1;
+  for (const p of points) {
+    const d = startAt ? Math.hypot(p.x - startAt.x, p.y - startAt.y)
+      : -Math.hypot(p.x - cx, p.y - cy); // farthest from centroid = an end
+    if (d > best) { best = d; start = p; }
+  }
+  const out = [start], rest = points.filter(p => p !== start);
+  while (rest.length) {
+    const last = out[out.length - 1];
+    let ni = 0; best = 1e18;
+    for (let k = 0; k < rest.length; k++) {
+      const d = Math.hypot(rest[k].x - last.x, rest[k].y - last.y);
+      if (d < best) { best = d; ni = k; }
+    }
+    out.push(rest.splice(ni, 1)[0]);
+  }
+  return out;
+}
+
+// Parse one file's pages -> isos found in it. pages: [{page,w,h,items:[{s,x,y,w,h}]}]
+export function parseFile(pages, fileName) {
+  const warnings = [];
+  const isos = new Map();
+  let cover = null;
+  for (const page of pages) {
+    if (page.items.length < 40) { warnings.push({ page: page.page, key: 'scanned' }); continue; }
+    const tb = titleBlock(page);
+    if (!tb || !tb.isoId) { if (!cover) cover = page; else warnings.push({ page: page.page, key: 'noTitle' }); continue; }
+    const fullNo = tb.isoId.includes('-') && tb.subline && !tb.isoId.endsWith(tb.subline)
+      ? tb.isoId + '-' + tb.subline : tb.isoId;
+    if (!isos.has(fullNo)) isos.set(fullNo, {
+      id: fullNo, fileName,
+      subArea: (fullNo.match(/^([A-Z0-9]+)-/) || [])[1] || '',
+      lineNo: tb.lineNo, rev: tb.rev, sheetCount: tb.sheets,
+      header: headerInfo(page), bom: { rows: [], totalSpools: null }, sheets: [], warnings: [],
+    });
+    const iso = isos.get(fullNo);
+    if (tb.sheets && (!iso.sheetCount || tb.sheets > iso.sheetCount)) iso.sheetCount = tb.sheets;
+    const b = bom(page);
+    if (b.rows.length > iso.bom.rows.length) iso.bom.rows = b.rows;
+    if (b.totalSpools != null) iso.bom.totalSpools = b.totalSpools;
+    const sk = sketch(page, iso.bom.rows);
+    iso.sheets.push({ n: tb.sheet || iso.sheets.length + 1, items: sk.items, conts: sk.conts });
+  }
+  for (const iso of isos.values()) {
+    iso.sheets.sort((a, b) => a.n - b.n);
+    for (const s of iso.sheets) {
+      const anchors = s.items.map(it => ({ it, x: it.x, y: it.y }));
+      const ordered = orderItems(anchors);
+      s.items = ordered.map(a => a.it);
+    }
+    const labelSpools = new Set(iso.sheets.flatMap(s => s.items.filter(i => i.kind === 'spool').map(i => i.label)));
+    if (iso.bom.totalSpools != null && labelSpools.size !== iso.bom.totalSpools)
+      iso.warnings.push({ key: 'spoolCount', found: labelSpools.size, stated: iso.bom.totalSpools });
+    if (!iso.bom.rows.length) iso.warnings.push({ key: 'noBom' });
+  }
+  // pack name guess from cover page (far right of its bottom band)
+  let packName = null;
+  if (cover) {
+    const right = cover.items.filter(i => i.x > 1200 && i.y < 200).map(i => i.s).join(' ');
+    const m = right.match(/TP[-\s]?[A-Z0-9]+|TEST\s?PACK[-\s]?\w+/i);
+    if (m) packName = m[0];
+  }
+  return { isos: [...isos.values()], cover: !!cover, packName, warnings };
+}

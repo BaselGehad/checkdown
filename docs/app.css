@@ -7,24 +7,24 @@
   --tap: 48px;
 }
 
-/* ---- Instinct palette (default) ---- */
+/* ---- Instinct palette (default) - matches tatlob-eh ---- */
 html[data-palette="instinct"][data-theme="light"] {
-  --bg: #fcfdf8; --surface: #ffffff; --surface-2: #f5f2ea;
-  --ink: #3b2d29; --ink-soft: #8a746a; --line: #e6dfd8;
-  --accent: #73a99b; --accent-strong: #4f8577; --on-accent: #ffffff;
-  --pending-bg: #eee9df; --pending-ink: #8a746a;
-  --danger: #da1f32; --danger-soft: #fbe7ea;
-  --header-bg: #3b2d29; --header-ink: #f5f2ea;
-  --mark: #73a99b;
+  --bg: #f6efe2; --surface: #fffaf0; --surface-2: #f1e8d4;
+  --ink: #5b3a29; --ink-soft: #8a7766; --line: #e3d6bd;
+  --accent: #8aa17f; --accent-strong: #5f7a55; --on-accent: #fffaf0;
+  --pending-bg: #f1e8d4; --pending-ink: #8a7766;
+  --danger: #b3261e; --danger-soft: #f8e1de;
+  --header-bg: #5b3a29; --header-ink: #fff6e6;
+  --mark: #8aa17f;
 }
 html[data-palette="instinct"][data-theme="dark"] {
   --bg: #241c19; --surface: #32261f; --surface-2: #3b2d29;
   --ink: #f5f2ea; --ink-soft: #cbb8a0; --line: #4a3a30;
-  --accent: #73a99b; --accent-strong: #8cc2b3; --on-accent: #1c1512;
+  --accent: #8aa17f; --accent-strong: #a9bf9d; --on-accent: #1c1512;
   --pending-bg: #4a3a30; --pending-ink: #cbb8a0;
   --danger: #ef6b7c; --danger-soft: #47232a;
   --header-bg: #1c1512; --header-ink: #f5f2ea;
-  --mark: #73a99b;
+  --mark: #8aa17f;
 }
 
 /* ---- Blue palette (Bassel's logo direction) ---- */
@@ -64,7 +64,9 @@ a { color: var(--accent-strong); }
 
 /* ---- header ---- */
 .app-header {
-  background: var(--header-bg); color: var(--header-ink);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--header-bg) 90%, #ffffff 10%), var(--header-bg));
+  color: var(--header-ink);
+  border-bottom: 2px solid var(--accent);
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 14px;
   position: sticky; top: 0; z-index: 20;
 }
@@ -250,3 +252,10 @@ textarea { min-height: 84px; resize: vertical; }
 .intro-actions { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .link-btn { background: none; border: none; color: var(--ink-soft); font-size: .85rem; padding: 8px; cursor: pointer; }
 .big-btn svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+
+/* calm upload zone */
+.upload-zone { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; padding: 16px 14px; border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.upload-zone:active { filter: brightness(.96); }
+.upload-zone svg { width: 24px; height: 24px; fill: var(--accent); }
+.upload-zone .uz-title { font-weight: 700; font-size: .92rem; }
+.upload-zone .uz-sub { font-size: .76rem; color: var(--ink-soft); }

@@ -216,13 +216,42 @@ export function orderItems(points, startAt) {
   return out;
 }
 
+// Join OCR word tokens into short same-line phrases so label regexes ("OF SHEETS", "ISOMETRIC ID") can match.
+function expandOcrItems(items) {
+  const lines = new Map();
+  for (const it of items) {
+    const key = Math.round(it.y / 4);
+    if (!lines.has(key)) lines.set(key, []);
+    lines.get(key).push(it);
+  }
+  const out = items.slice();
+  for (const line of lines.values()) {
+    line.sort((a, b) => a.x - b.x);
+    for (let i = 0; i < line.length; i++) {
+      let phrase = line[i].s, endX = line[i].x + line[i].w;
+      for (let j = i + 1; j < Math.min(i + 4, line.length); j++) {
+        const gap = line[j].x - endX;
+        if (gap > 8 || gap < -2) break;
+        phrase += ' ' + line[j].s;
+        endX = line[j].x + line[j].w;
+        out.push({ s: phrase, x: line[i].x, y: line[i].y, w: endX - line[i].x, h: line[i].h, conf: line[i].conf });
+      }
+    }
+  }
+  return out;
+}
+
 // Parse one file's pages -> isos found in it. pages: [{page,w,h,items:[{s,x,y,w,h}]}]
 export function parseFile(pages, fileName) {
   const warnings = [];
   const isos = new Map();
   let cover = null;
-  for (const page of pages) {
+  for (let page of pages) {
     if (page.items.length < 40) { warnings.push({ page: page.page, key: 'scanned' }); continue; }
+    if (page.ocr) {
+      page = { ...page, items: expandOcrItems(page.items) };
+      if ((page.ocrConf || 0) < 0.6) warnings.push({ page: page.page, key: 'ocrLow' });
+    }
     const tb = titleBlock(page);
     if (!tb || !tb.isoId) { if (!cover) cover = page; else warnings.push({ page: page.page, key: 'noTitle' }); continue; }
     const fullNo = tb.isoId.includes('-') && tb.subline && !tb.isoId.endsWith(tb.subline)

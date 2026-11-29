@@ -1,23 +1,27 @@
 # CheckDown
 
-A small web app for checking a test pack circuit on site (walkdown).
+Walkdown punch-checklist app for piping ISOs. Upload ISO PDFs (one ISO, a group of ISOs, or a full test-pack file), walk the line sheet by sheet, mark each spool, fitting, valve, support and weld as matching the ISO or not, and collect the mismatches as a punch report.
 
-Upload an ISO, get a checklist per spool, fitting, valve, support and weld, mark each item as matching or not matching the ISO, and collect the mismatches as punch items in a report.
+## Stack
 
-## Status
+- Static site, no build step, no framework: vanilla ES modules + CSS variables.
+- PDF reading with PDF.js v3 (vendored, `docs/pdf.min.js` + worker). Everything runs client-side; parsed data and review marks stay in the browser (IndexedDB). No ISO or project data ever goes into this repo.
+- English + Arabic (RTL), light/dark themes, palettes via `data-theme` / `data-palette`.
 
-Early structure only. The page in `docs/` is a placeholder with three sections: upload ISO, checklist, punch report.
+## Layout
 
-## Plan
-
-1. Pilot with one ISO.
-2. Mockup for approval before building the real checklist.
-3. Checklist per item type, match / not match marking, punch report export.
-
-## Data
-
-Users upload their own ISOs in the browser. No ISO or project data is stored in this repo. `.gitignore` blocks ISO files and spreadsheets.
+- `docs/index.html` — shell
+- `docs/css/app.css` — tokens (Instinct + blue palettes, light/dark) and components
+- `docs/js/i18n.js` — EN/AR strings
+- `docs/js/store.js` — IndexedDB + settings
+- `docs/js/parser.js` — ISO PDF parser (pure functions, testable in Node)
+- `docs/js/views.js` — screens: packs, sub-areas, ISOs, sheet checklist, punch report
+- `docs/js/main.js` — boot, hash router, import flow
 
 ## Run
 
-Static site. Open `docs/index.html`, or serve the `docs/` folder with GitHub Pages.
+GitHub Pages serves `docs/`. Any static server works too.
+
+## Data
+
+Users upload their own ISOs in the browser. `.gitignore` blocks ISO files and spreadsheets.

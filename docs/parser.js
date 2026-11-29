@@ -216,6 +216,18 @@ export function orderItems(points, startAt) {
   return out;
 }
 
+// Clean an OCR-read ISO id: strip junk prefixes ("ID.|", box borders), fix O->0 in digit-heavy segments.
+function cleanOcrId(s) {
+  if (!s) return s;
+  s = s.replace(/\s/g, '');
+  const m = s.match(/[0-9A-Z][0-9A-Z]{2,}[0-9A-Z]?-[0-9A-Z]{2,4}-[0-9A-Z]{5,}/i);
+  if (m) s = m[0];
+  return s.split('-').map(seg => {
+    const digits = (seg.match(/\d/g) || []).length;
+    return digits >= seg.length / 2 ? seg.replace(/O/g, '0') : seg;
+  }).join('-').toUpperCase();
+}
+
 // Join OCR word tokens into short same-line phrases so label regexes ("OF SHEETS", "ISOMETRIC ID") can match.
 function expandOcrItems(items) {
   const lines = new Map();
@@ -241,6 +253,15 @@ function expandOcrItems(items) {
   return out;
 }
 
+// Group key for OCR pages: OCR noise changes the id per page, so group by the stable parts:
+// first segment (area) + the longest digit run (the unique serial).
+function ocrGroupKey(fullNo) {
+  const segs = fullNo.split('-');
+  let serial = '';
+  for (const s of segs) { const d = (s.match(/\d/g) || []).length; if (d >= 5 && d > (serial.match(/\d/g) || []).length) serial = s; }
+  return segs[0] + '|' + serial;
+}
+
 // Parse one file's pages -> isos found in it. pages: [{page,w,h,items:[{s,x,y,w,h}]}]
 export function parseFile(pages, fileName) {
   const warnings = [];
@@ -254,15 +275,19 @@ export function parseFile(pages, fileName) {
     }
     const tb = titleBlock(page);
     if (!tb || !tb.isoId) { if (!cover) cover = page; else warnings.push({ page: page.page, key: 'noTitle' }); continue; }
+    if (page.ocr) tb.isoId = cleanOcrId(tb.isoId);
+    if (!tb.isoId) { warnings.push({ page: page.page, key: 'noTitle' }); continue; }
     const fullNo = tb.isoId.includes('-') && tb.subline && !tb.isoId.endsWith(tb.subline)
       ? tb.isoId + '-' + tb.subline : tb.isoId;
-    if (!isos.has(fullNo)) isos.set(fullNo, {
+    const key = page.ocr ? ocrGroupKey(fullNo) : fullNo;
+    if (!isos.has(key)) isos.set(key, {
       id: fullNo, fileName,
       subArea: (fullNo.match(/^([A-Z0-9]+)-/) || [])[1] || '',
       lineNo: tb.lineNo, rev: tb.rev, sheetCount: tb.sheets,
       header: headerInfo(page), bom: { rows: [], totalSpools: null }, sheets: [], warnings: [],
     });
-    const iso = isos.get(fullNo);
+    const iso = isos.get(key);
+    if (page.ocr && !/-\d{4}$/.test(iso.id) && /-\d{4}$/.test(fullNo)) iso.id = fullNo;
     if (tb.sheets && (!iso.sheetCount || tb.sheets > iso.sheetCount)) iso.sheetCount = tb.sheets;
     const b = bom(page);
     if (b.rows.length > iso.bom.rows.length) iso.bom.rows = b.rows;

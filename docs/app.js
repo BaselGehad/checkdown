@@ -1,4 +1,4 @@
-// TP Walkdown placeholder. All data stays in the browser; no ISO data is stored in this repo.
+// CheckDown placeholder. All data stays in the browser; no ISO data is stored in this repo.
 const isoInput = document.getElementById("iso");
 isoInput.addEventListener("change", () => {
   const file = isoInput.files[0];

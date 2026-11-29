@@ -51,7 +51,7 @@ export async function home(app) {
   app.append(c);
 }
 
-function pickFiles() {
+export function pickFiles() {
   const inp = el('input', { type: 'file', accept: '.pdf,application/pdf', multiple: '' });
   inp.onchange = () => inp.files.length && runImport([...inp.files]);
   inp.click();
@@ -490,4 +490,4 @@ export async function reportView(app, idRaw) {
   pdfBtn.onclick = () => { toast(t('printHint')); setTimeout(() => window.print(), 600); };
   c.append(el('div', { class: 'sticky-bottom' }, pdfBtn), copyBtn);
   app.append(c);
-       }
+}

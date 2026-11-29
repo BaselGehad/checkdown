@@ -1,31 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr" data-theme="light" data-palette="instinct">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b2d29">
 <title>CheckDown</title>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header><h1>CheckDown</h1><p>Walk the test pack circuit, check each item against the ISO, collect the punch items.</p></header>
-<main>
-<section class="card">
-<h2>1. Upload your ISO</h2>
-<input type="file" id="iso" accept=".pdf,.png,.jpg,.jpeg">
-<p class="hint">Your ISO stays on your device. Nothing is uploaded to a server.</p>
-</section>
-<section class="card">
-<h2>2. Checklist</h2>
-<p class="hint">Placeholder. Items per spool, fitting, valve, support and weld will appear here.</p>
-<ul id="checklist"></ul>
-</section>
-<section class="card">
-<h2>3. Punch report</h2>
-<p class="hint">Placeholder. Items marked "not matching" will be collected here.</p>
-<ul id="punch"></ul>
-</section>
-</main>
-<footer>Made by Bassel Gehad</footer>
-<script src="app.js"></script>
+<div id="app" aria-live="polite"></div>
+<div id="overlay-root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+<script type="module" src="main.js"></script>
 </body>
 </html>

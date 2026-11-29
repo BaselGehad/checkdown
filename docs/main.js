@@ -72,6 +72,8 @@ function openMenu() {
       el('img', { src: 'logo.svg', alt: 'CheckDown' }),
       el('div', {}, el('div', { style: 'font-weight:700' }, 'CheckDown'), el('div', { style: 'font-size:.78rem;opacity:.8' }, t('tagline')))),
     el('div', { class: 'menu-body' },
+      el('button', { class: 'menu-item', onclick: () => { close(); V.pickFiles(); }, html: icon('upload') }, t('add')),
+      el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
       el('button', { class: 'menu-item', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); close(); route(); }, html: icon('lang') }, t('language')),
       el('button', { class: 'menu-item', onclick: () => { settings.theme = settings.theme === 'dark' ? 'light' : 'dark'; close(); }, html: icon('theme') }, t('theme')),
       el('button', { class: 'menu-item', onclick: () => { settings.palette = settings.palette === 'blue' ? 'instinct' : 'blue'; close(); }, html: icon('theme') }, t('palette')),
@@ -83,6 +85,24 @@ function openMenu() {
     el('div', { class: 'menu-footer', html: 'Made with all 💕 by <a href="https://baselgehad.github.io/" target="_blank" rel="noopener">Bassel Gehad</a><br>© 2026. All rights reserved.' }),
   );
   root.append(el('div', { class: 'menu-backdrop', onclick: close }), menuEl);
+}
+
+// ---------- first-run intro ----------
+function showIntro() {
+  if (localStorage.getItem('cd_intro_seen')) return;
+  const root = document.getElementById('overlay-root');
+  const close = () => { localStorage.setItem('cd_intro_seen', '1'); root.innerHTML = ''; };
+  const steps = ['introS1', 'introS2', 'introS3', 'introS4'].map((k, i) =>
+    el('div', { class: 'intro-step' }, el('span', { class: 'intro-num' }, String(i + 1)), el('div', {}, t(k))));
+  root.append(
+    el('div', { class: 'intro-backdrop' }),
+    el('div', { class: 'intro-card' },
+      el('img', { src: 'logo.svg', alt: 'CheckDown' }),
+      el('div', { class: 'intro-title' }, t('introTitle')),
+      ...steps,
+      el('div', { class: 'intro-actions' },
+        el('button', { class: 'big-btn', onclick: close }, t('introStart')),
+        el('button', { class: 'link-btn', onclick: close }, t('introSkip')))));
 }
 
 // ---------- backup ----------
@@ -177,3 +197,4 @@ export async function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+showIntro();

@@ -127,21 +127,60 @@ function importBackup() {
 }
 
 // ---------- PDF loading ----------
+let tessPromise = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tessPromise) tessPromise = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => res(window.Tesseract);
+    s.onerror = () => { tessPromise = null; rej(new Error('OCR library could not load')); };
+    document.head.append(s);
+  });
+  return tessPromise;
+}
+
+async function ocrPage(page) {
+  const T = await loadTesseract();
+  const scale = 2.5;
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const res = await T.recognize(canvas, 'eng');
+  const words = (res.data.words || []).filter(w => w.text && w.text.trim());
+  const items = words.map(w => ({
+    s: w.text.trim(),
+    x: Math.round(w.bbox.x0 / scale * 10) / 10,
+    y: Math.round((viewport.height - w.bbox.y1) / scale * 10) / 10,
+    w: Math.round((w.bbox.x1 - w.bbox.x0) / scale * 10) / 10,
+    h: Math.round((w.bbox.y1 - w.bbox.y0) / scale * 10) / 10,
+    conf: (w.confidence || 0) / 100,
+  }));
+  const avg = words.length ? words.reduce((a, w) => a + (w.confidence || 0), 0) / words.length / 100 : 0;
+  return { items, avg };
+}
+
 async function readPdf(file, onStep) {
   const buf = await file.arrayBuffer();
   const doc = await pdfjsLib.getDocument({ data: buf }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
-    onStep && onStep(p, doc.numPages);
+    onStep && onStep(p, doc.numPages, false);
     const page = await doc.getPage(p);
     const tc = await page.getTextContent();
-    pages.push({
-      page: p, w: page.view[2], h: page.view[3],
-      items: tc.items.filter(i => i.str.trim()).map(i => ({
-        s: i.str, x: Math.round(i.transform[4] * 10) / 10, y: Math.round(i.transform[5] * 10) / 10,
-        w: Math.round(i.width * 10) / 10, h: Math.round(i.height * 10) / 10,
-      })),
-    });
+    const items = tc.items.filter(i => i.str.trim()).map(i => ({
+      s: i.str, x: Math.round(i.transform[4] * 10) / 10, y: Math.round(i.transform[5] * 10) / 10,
+      w: Math.round(i.width * 10) / 10, h: Math.round(i.height * 10) / 10,
+    }));
+    if (items.length < 40) {
+      try {
+        onStep && onStep(p, doc.numPages, true);
+        const o = await ocrPage(page);
+        if (o.items.length >= 20) { pages.push({ page: p, w: page.view[2], h: page.view[3], items: o.items, ocr: true, ocrConf: o.avg }); continue; }
+      } catch (e) { /* keep as unreadable below */ }
+    }
+    pages.push({ page: p, w: page.view[2], h: page.view[3], items });
   }
   return pages;
 }

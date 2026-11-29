@@ -1,6 +1,6 @@
-# TP Walkdown
+# CheckDown
 
-A small web app for walking down a test pack circuit on site.
+A small web app for checking a test pack circuit on site (walkdown).
 
 Upload an ISO, get a checklist per spool, fitting, valve, support and weld, mark each item as matching or not matching the ISO, and collect the mismatches as punch items in a report.
 

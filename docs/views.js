@@ -65,9 +65,17 @@ async function runImport(files) {
   app.append(header({ title: t('parsing') }));
   const c = el('div', { class: 'content' });
   const stepEl = el('div', { class: 'card', style: 'text-align:center' }, '…');
-  c.append(el('div', { class: 'spin' }), stepEl);
+  const fill = el('div', { class: 'progress-fill', style: 'width:0%' });
+  c.append(el('div', { class: 'spin' }), stepEl, el('div', { class: 'progress-track' }, fill));
   app.append(c);
-  const batch = await importFiles(files, (p, n, ocr) => stepEl.textContent = t(ocr ? 'ocrStep' : 'parseStep', { n: p, total: n }));
+  // Real progress: page N of M, plus OCR's own percentage within that page.
+  const batch = await importFiles(files, (p, n, phase, frac) => {
+    const ocr = phase === 'ocr';
+    const pct = ocr ? Math.round((frac || 0) * 100) : null;
+    const label = t(ocr ? 'ocrStep' : 'parseStep', { n: p, total: n }).replace(/\s*…$/, '');
+    stepEl.textContent = pct != null ? `${label} · ${pct}%` : `${label}…`;
+    fill.style.width = `${Math.round(((p - 1 + (ocr ? (frac || 0) : 0)) / n) * 100)}%`;
+  });
   confirmView(app, batch);
 }
 
@@ -493,3 +501,4 @@ export async function reportView(app, idRaw) {
   c.append(el('div', { class: 'sticky-bottom' }, pdfBtn), copyBtn);
   app.append(c);
     }
+

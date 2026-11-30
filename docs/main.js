@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=12';
-import { store, settings, applySettings } from './store.js?v=12';
-import { parseFile } from './parser.js?v=12';
-import * as V from './views.js?v=12';
+import { t, setLang, getLang } from './i18n.js?v=13';
+import { store, settings, applySettings } from './store.js?v=13';
+import { parseFile } from './parser.js?v=13';
+import * as V from './views.js?v=13';
 
 applySettings();
 
@@ -207,8 +207,24 @@ async function ocrPage(page, onProgress, capPx) {
 
 async function readPdf(file, onStep) {
   const buf = await file.arrayBuffer();
-  const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+  // standardFontDataUrl matters: the rev-0 ISOs use Arial/Tahoma/Courier
+  // without embedding them, and pdf.js needs the standard font metrics to give
+  // correct text widths. Without it the widths are guesses and label grouping
+  // gets unreliable.
+  const doc = await pdfjsLib.getDocument({
+    data: buf,
+    standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/',
+  }).promise;
   const pages = [];
+  // A rev-0 ISO is a text-layer PDF: read every page from its text and never
+  // run OCR on it. Only files with no real text layer anywhere are scanned.
+  let textPages = 0;
+  for (let p = 1; p <= doc.numPages; p++) {
+    const pg = await doc.getPage(p);
+    const tc = await pg.getTextContent();
+    if (tc.items.filter(i => i.str.trim()).length >= 40) textPages++;
+  }
+  const textBased = textPages > 0;
   for (let p = 1; p <= doc.numPages; p++) {
     onStep && onStep(p, doc.numPages, 'parse', 0);
     const page = await doc.getPage(p);
@@ -218,7 +234,7 @@ async function readPdf(file, onStep) {
       s: i.str, x: Math.round(i.transform[4] * 10) / 10, y: Math.round(i.transform[5] * 10) / 10,
       w: Math.round(i.width * 10) / 10, h: Math.round(i.height * 10) / 10,
     }));
-    if (items.length < 40) {
+    if (items.length < 40 && !textBased) {
       try {
         onStep && onStep(p, doc.numPages, 'ocr', 0);
         let o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f));

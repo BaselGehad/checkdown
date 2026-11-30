@@ -49,14 +49,14 @@ a { color: var(--accent-strong); }
 .dwg-sep { opacity: .5; }
 .dwg-sheetbtn { background: none; border: 0; color: var(--header-ink); opacity: .85; font-size: .72rem;
   font-weight: 600; padding: 4px 6px; border-radius: 8px; }
-.dwg-stage { position: relative; margin: 10px 10px 0; border-radius: 12px; overflow: hidden;
+.dwg-stage { position: relative; touch-action: none; margin: 10px 10px 0; border-radius: 12px; overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--line); height: calc(100vh - 190px); min-height: 320px; }
-.dwg-paper { position: absolute; left: 0; top: 0; background: #fff; }
+.dwg-paper { position: absolute; left: 0; top: 0; background: #fff; transform-origin: 0 0; will-change: transform; }
 .dwg-paper img { display: block; width: 100%; height: 100%; }
 .dwg-noimg { padding: 20px; font-size: .8rem; color: var(--ink-soft); }
 .dwg-dot { position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff;
   background: var(--accent); color: #fff; font-size: .62rem; font-weight: 700; display: grid; place-items: center;
-  transform: translate(-50%, -50%); box-shadow: 0 2px 5px rgba(0,0,0,.35); padding: 0; }
+  transform: translate(-50%, -50%) scale(var(--inv, 1)); box-shadow: 0 2px 5px rgba(0,0,0,.35); padding: 0; }
 .dwg-dot.ok { background: #5f7a55; }
 .dwg-dot.bad { background: #b3261e; }
 .dwg-card { position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 640px;

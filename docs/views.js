@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=14';
-import { store, settings } from './store.js?v=14';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=14';
-import { orderItems, isoFromFileName } from './parser.js?v=14';
+import { t, isRTL } from './i18n.js?v=15';
+import { store, settings } from './store.js?v=15';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=15';
+import { orderItems, isoFromFileName } from './parser.js?v=15';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;

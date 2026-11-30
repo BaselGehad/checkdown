@@ -27,26 +27,6 @@ html[data-palette="instinct"][data-theme="dark"] {
   --mark: #8aa17f;
 }
 
-/* ---- Blue palette (Bassel's logo direction) ---- */
-html[data-palette="blue"][data-theme="light"] {
-  --bg: #f4f7fb; --surface: #ffffff; --surface-2: #e9eff6;
-  --ink: #1f3a5f; --ink-soft: #647d99; --line: #d5e0ec;
-  --accent: #2a8faa; --accent-strong: #1f6d84; --on-accent: #ffffff;
-  --pending-bg: #e9eff6; --pending-ink: #647d99;
-  --danger: #da1f32; --danger-soft: #fbe7ea;
-  --header-bg: #1f3a5f; --header-ink: #eef2f7;
-  --mark: #2a8faa;
-}
-html[data-palette="blue"][data-theme="dark"] {
-  --bg: #101c2c; --surface: #1b2d45; --surface-2: #22374f;
-  --ink: #eef2f7; --ink-soft: #9db2c8; --line: #2e4460;
-  --accent: #5fb8d4; --accent-strong: #7fc9df; --on-accent: #0d1622;
-  --pending-bg: #2e4460; --pending-ink: #9db2c8;
-  --danger: #ef6b7c; --danger-soft: #3d2028;
-  --header-bg: #0d1622; --header-ink: #eef2f7;
-  --mark: #5fb8d4;
-}
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -259,3 +239,4 @@ textarea { min-height: 84px; resize: vertical; }
 .upload-zone svg { width: 24px; height: 24px; fill: var(--accent); }
 .upload-zone .uz-title { font-weight: 700; font-size: .92rem; }
 .upload-zone .uz-sub { font-size: .76rem; color: var(--ink-soft); }
+

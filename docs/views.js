@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=17';
-import { store, settings } from './store.js?v=17';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=17';
-import { orderItems, isoFromFileName } from './parser.js?v=17';
+import { t, isRTL } from './i18n.js?v=18';
+import { store, settings } from './store.js?v=18';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=18';
+import { orderItems, isoFromFileName } from './parser.js?v=18';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -628,7 +628,7 @@ export async function drawingView(app, isoId) {
     head.append(header({
       title: shortIso(iso.id),
       back: '#/',
-      sub: `${t('sheet', { n: sheet.n })}/${iso.sheets.length} · ${c.done}/${c.total} · ${t('notMatch')} ${c.bad}`,
+      sub: `${t('sheet', { n: sheet.n })}/${iso.sheets.length} · ${c.done}/${c.total}` + (c.bad ? ` · ${c.bad} ${t('wrong')}` : ''),
     }));
 
     wrap.innerHTML = '';

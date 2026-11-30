@@ -1,11 +1,14 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=9';
-import { store, settings } from './store.js?v=9';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=9';
-import { orderItems, isoFromFileName } from './parser.js?v=9';
+import { t, isRTL } from './i18n.js?v=10';
+import { store, settings } from './store.js?v=10';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=10';
+import { orderItems, isoFromFileName } from './parser.js?v=10';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
+// Short ISO label: drop the area/project prefix when the id has one, but keep
+// the whole id when the number came straight from the file name.
+const shortIso = id => { const p = String(id || '').split('-'); return p.length > 2 ? p.slice(2).join('-') : id; };
 
 // ---------- progress helpers ----------
 function isoProgress(iso, rev) {
@@ -80,15 +83,13 @@ async function runImport(files) {
 }
 
 // ---------- confirm what was parsed (R4) ----------
-// A tab name always has a usable default from the file name, so the name field
-// can never block: he can type over it or just tap the primary button.
-function defaultTabName(batch, files) {
+// Tab name rules (Bassel, 05:42): a test pack names the tab, a single ISO names
+// it after the ISO, and a multi-ISO upload gets an empty field for him to type.
+// Creating never blocks: an empty name falls back to the first ISO number.
+function defaultTabName(batch) {
   if (batch.packName) return batch.packName;
-  const f = (files && files[0] && files[0].name) || (batch.isos[0] && batch.isos[0].fileName) || '';
-  const base = String(f).replace(/\.pdf$/i, '');
-  const m = base.match(/([0-9][A-Z0-9]{3,8})-ISO-([A-Z]{2,5})/i);
-  if (m) return `${m[1]} ${m[2]}`.toUpperCase();
-  return base.slice(0, 40) || 'Pack';
+  if (batch.isos.length === 1) return batch.isos[0].id || '';
+  return '';
 }
 
 function warnInfo(w) {
@@ -117,7 +118,7 @@ function confirmView(app, batch, files) {
       el('dt', {}, t('confirmType')), el('dd', {}, typeTxt),
       el('dt', {}, t('totalIsos', { n: '' }).replace(': ', '')), el('dd', { class: 'num' }, String(batch.isos.length)))));
 
-  const nameInp = el('input', { type: 'text', value: defaultTabName(batch, files) });
+  const nameInp = el('input', { type: 'text', value: defaultTabName(batch), placeholder: t('tabNamePrompt') });
   c.append(el('div', { class: 'card' },
     el('div', { class: 'section-label' }, t('tabNamePrompt')), nameInp));
 
@@ -128,7 +129,7 @@ function confirmView(app, batch, files) {
       c.append(el('div', { class: 'card flat' },
         el('div', { style: 'font-weight:700' }, el('span', { class: 'num' }, sub)),
         el('div', { class: 'sub num', style: 'font-size:.82rem;color:var(--ink-soft)' },
-          list.map(i => `${i.id.split('-').slice(2).join('-')} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''})`).join(' · '))));
+          list.map(i => `${shortIso(i.id)} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''})`).join(' · '))));
     }
   }
 
@@ -155,7 +156,7 @@ function confirmView(app, batch, files) {
   if (batch.isos.length) {
     const go = el('button', { class: 'big-btn' }, t('createTab'));
     go.onclick = async () => {
-      const name = nameInp.value.trim() || defaultTabName(batch, files);
+      const name = nameInp.value.trim() || defaultTabName(batch) || (batch.isos[0] && batch.isos[0].id) || 'Pack';
       const tabId = await saveBatch(batch, name);
       location.hash = '#/tab/' + tabId;
     };
@@ -345,7 +346,7 @@ export async function sheetView(app, isoId, sheetN, startKey) {
   const pr = marks();
   const spoolN = sheet.items.filter(i => i.kind === 'spool').length;
   app.append(header({
-    title: `${iso.id.split('-').slice(2).join('-')}`, sub: `${t('sheetOf', { n: sheetN, total: iso.sheetCount || iso.sheets.length })} · ${t('spoolsOnSheet', { n: spoolN })}`,
+    title: `${shortIso(iso.id)}`, sub: `${t('sheetOf', { n: sheetN, total: iso.sheetCount || iso.sheets.length })} · ${t('spoolsOnSheet', { n: spoolN })}`,
     back: '#/iso/' + enc(isoId),
     progress: { pct: Math.round(pr.done / (pr.total || 1) * 100), label: t('itemsChecked', pr) },
   }));

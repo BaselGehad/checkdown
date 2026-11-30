@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=27';
-import { store, settings, applySettings } from './store.js?v=27';
-import { parseFile } from './parser.js?v=27';
-import * as V from './views.js?v=27';
+import { t, setLang, getLang } from './i18n.js?v=32';
+import { store, settings, applySettings } from './store.js?v=32';
+import { parseFile } from './parser.js?v=32';
+import * as V from './views.js?v=32';
 
 applySettings();
 
@@ -416,7 +416,20 @@ export async function saveBatch(batch, tabName) {
 
 // ---------- router ----------
 const app = document.getElementById('app');
+// Two hash events for one navigation used to run two renders at once, and both
+// painted, leaving the screen twice over. Runs are serialised and coalesced.
+let routing = false, routePending = false;
 export async function route() {
+  if (routing) { routePending = true; return; }
+  routing = true;
+  try {
+    do {
+      routePending = false;
+      await renderRoute();
+    } while (routePending);
+  } finally { routing = false; }
+}
+async function renderRoute() {
   const hash = location.hash || '#/';
   const parts = hash.slice(2).split('/');
   app.innerHTML = '';

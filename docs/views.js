@@ -2,7 +2,7 @@
 import { t, isRTL } from './i18n.js';
 import { store, settings } from './store.js';
 import { el, toast, icon, header, importFiles, saveBatch } from './main.js';
-import { orderItems } from './parser.js';
+import { orderItems, isoFromFileName } from './parser.js';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -76,11 +76,34 @@ async function runImport(files) {
     stepEl.textContent = pct != null ? `${label} · ${pct}%` : `${label}…`;
     fill.style.width = `${Math.round(((p - 1 + (ocr ? (frac || 0) : 0)) / n) * 100)}%`;
   });
-  confirmView(app, batch);
+  confirmView(app, batch, files);
 }
 
 // ---------- confirm what was parsed (R4) ----------
-function confirmView(app, batch) {
+// A tab name always has a usable default from the file name, so the name field
+// can never block: he can type over it or just tap the primary button.
+function defaultTabName(batch, files) {
+  if (batch.packName) return batch.packName;
+  const f = (files && files[0] && files[0].name) || (batch.isos[0] && batch.isos[0].fileName) || '';
+  const base = String(f).replace(/\.pdf$/i, '');
+  const m = base.match(/([0-9][A-Z0-9]{3,8})-ISO-([A-Z]{2,5})/i);
+  if (m) return `${m[1]} ${m[2]}`.toUpperCase();
+  return base.slice(0, 40) || 'Pack';
+}
+
+function warnInfo(w) {
+  switch (w.key) {
+    case 'ocrLow': return { title: t('ocrLow'), hint: t('warnOcrLow') };
+    case 'scanned': return { title: t('scannedMsg'), hint: t('warnScanned') };
+    case 'noTitle': return { title: t('noTitleMsg'), hint: t('warnNoTitle') };
+    case 'fromFileName': return { title: t('fromFileName'), hint: '' };
+    case 'noBom': return { title: t('warnNoBom'), hint: '' };
+    case 'packNameMissing': return { title: t('packNameMissing'), hint: t('warnPack') };
+    default: return { title: w.msg || w.key, hint: '' };
+  }
+}
+
+function confirmView(app, batch, files) {
   app.innerHTML = '';
   app.append(header({ title: t('confirmTitle'), back: '#/' }));
   const c = el('div', { class: 'content' });
@@ -94,40 +117,97 @@ function confirmView(app, batch) {
       el('dt', {}, t('confirmType')), el('dd', {}, typeTxt),
       el('dt', {}, t('totalIsos', { n: '' }).replace(': ', '')), el('dd', { class: 'num' }, String(batch.isos.length)))));
 
-  const nameInp = el('input', { type: 'text', value: batch.packName || (batch.isos[0] ? batch.isos[0].subArea : '') });
+  const nameInp = el('input', { type: 'text', value: defaultTabName(batch, files) });
   c.append(el('div', { class: 'card' },
     el('div', { class: 'section-label' }, t('tabNamePrompt')), nameInp));
 
-  c.append(el('div', { class: 'section-label' }, t('subAreas')));
-  for (const sub of Object.keys(subs).sort()) {
-    const list = subs[sub];
-    c.append(el('div', { class: 'card flat' },
-      el('div', { style: 'font-weight:700' }, el('span', { class: 'num' }, sub)),
-      el('div', { class: 'sub num', style: 'font-size:.82rem;color:var(--ink-soft)' },
-        list.map(i => `${i.id.split('-').slice(2).join('-')} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''})`).join(' · '))));
+  if (batch.isos.length) {
+    c.append(el('div', { class: 'section-label' }, t('subAreas')));
+    for (const sub of Object.keys(subs).sort()) {
+      const list = subs[sub];
+      c.append(el('div', { class: 'card flat' },
+        el('div', { style: 'font-weight:700' }, el('span', { class: 'num' }, sub)),
+        el('div', { class: 'sub num', style: 'font-size:.82rem;color:var(--ink-soft)' },
+          list.map(i => `${i.id.split('-').slice(2).join('-')} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''})`).join(' · '))));
+    }
   }
 
+  // warnings: collapsed by default, each one says what to do about it
   const warns = [];
-  if (batch.cover && !batch.packName) warns.push(t('packNameMissing'));
-  for (const w of batch.warnings) warns.push(`${w.file} p.${w.page}: ${t(w.key === 'scanned' ? 'scannedMsg' : w.key === 'ocrLow' ? 'ocrLow' : w.key === 'noTitle' ? 'noTitleMsg' : null) || w.msg || w.key}`);
+  for (const w of batch.warnings) warns.push({ where: `${w.file}${w.page ? ' p.' + w.page : ''}: `, ...warnInfo(w) });
   for (const iso of batch.isos) for (const w of iso.warnings)
-    warns.push(w.key === 'spoolCount' ? `${iso.id}: ${t('spools')} ${w.found}/${w.stated}` : `${iso.id}: ${w.key}`);
-  if (warns.length) c.append(el('div', { class: 'card flat' },
-    el('div', { class: 'section-label' }, t('warnings')),
-    el('ul', { class: 'warn-list' }, warns.map(w => el('li', {}, w)))));
-
-  if (!batch.isos.length) {
-    c.append(el('div', { class: 'empty' }, t('noIsoRead')));
-    app.append(c); return;
+    warns.push(w.key === 'spoolCount'
+      ? { where: iso.id + ': ', title: `${t('spools')} ${w.found}/${w.stated}`, hint: t('warnSpool') }
+      : { where: iso.id + ': ', ...warnInfo(w) });
+  if (warns.length) {
+    const det = el('details', { class: 'card flat warn-box' });
+    det.append(el('summary', {}, `${t('warnings')} (${warns.length})`));
+    const ul = el('ul', { class: 'warn-list' });
+    for (const w of warns) ul.append(el('li', {},
+      el('div', {}, w.where + w.title),
+      w.hint ? el('div', { class: 'warn-hint' }, t('warnHelp') + ': ' + w.hint) : null));
+    det.append(ul);
+    c.append(det);
   }
-  const go = el('button', { class: 'big-btn' }, t('confirmGo'));
-  go.onclick = async () => {
-    const name = nameInp.value.trim() || batch.packName || 'Pack';
-    const tabId = await saveBatch(batch, name);
-    location.hash = '#/tab/' + tabId;
-  };
-  c.append(el('div', { class: 'sticky-bottom' }, go));
+
+  // actions: this screen always ends with something to tap
+  const bottom = el('div', { class: 'sticky-bottom' });
+  if (batch.isos.length) {
+    const go = el('button', { class: 'big-btn' }, t('createTab'));
+    go.onclick = async () => {
+      const name = nameInp.value.trim() || defaultTabName(batch, files);
+      const tabId = await saveBatch(batch, name);
+      location.hash = '#/tab/' + tabId;
+    };
+    bottom.append(go);
+  } else {
+    c.append(el('div', { class: 'empty' }, t('noIsoRead')));
+    const manual = el('button', { class: 'big-btn' }, t('addIsoManual'));
+    manual.onclick = () => manualIsoSheet(batch, files, app);
+    bottom.append(manual);
+    if (files && files.length) {
+      const retry = el('button', { class: 'big-btn secondary' }, t('retry'));
+      retry.onclick = () => runImport(files);
+      bottom.append(retry);
+    }
+    const back = el('button', { class: 'link-btn' }, t('back'));
+    back.onclick = () => location.hash = '#/';
+    bottom.append(back);
+  }
+  c.append(bottom);
   app.append(c);
+}
+
+// ISO number typed by hand: the file may be unreadable, or the title block may
+// not match, but he still needs a place to record the punches.
+function manualIsoSheet(batch, files, app) {
+  const root = document.getElementById('overlay-root');
+  const close = () => root.innerHTML = '';
+  const firstName = (files && files[0] && files[0].name) || (batch.isos[0] && batch.isos[0].fileName) || '';
+  const guess = isoFromFileName(firstName);
+  const inp = el('input', { type: 'text', class: 'num', placeholder: t('isoNoHint') });
+  inp.value = guess ? guess.isoId : '';
+  const save = el('button', { class: 'big-btn' }, t('save'));
+  save.onclick = () => {
+    const id = inp.value.trim().toUpperCase();
+    if (!id) { inp.focus(); return; }
+    if (!batch.isos.some(x => x.id === id)) {
+      batch.isos.push({
+        id, fileName: firstName, subArea: (guess && guess.isoId === id && guess.subArea) || (id.match(/^([A-Z0-9]+)-/) || [])[1] || '',
+        lineNo: null, rev: null, sheetCount: null, header: {}, bom: { rows: [], totalSpools: null },
+        sheets: [{ n: 1, items: [], conts: [] }], warnings: [], manual: true,
+      });
+      batch.type = batch.isos.length > 1 ? 'group' : 'single';
+    }
+    close();
+    confirmView(app, batch, files);
+  };
+  const box = el('div', { class: 'sheet' }, el('div', { class: 'grab' }),
+    el('h2', {}, t('manualIsoTitle')),
+    el('div', { class: 'sub', style: 'font-size:.82rem;color:var(--ink-soft);margin-bottom:8px' }, t('manualIsoNote')),
+    inp,
+    el('div', { class: 'btn-row' }, save, el('button', { class: 'big-btn secondary', onclick: close }, t('cancel'))));
+  root.append(el('div', { class: 'menu-backdrop', onclick: close }), box);
 }
 
 // ---------- pack view: sub-areas ----------
@@ -280,7 +360,13 @@ export async function sheetView(app, isoId, sheetN, startKey) {
   const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:10px' });
   c.append(listEl);
 
+  if (!sheet.items.length) c.append(el('div', { class: 'empty' }, t('itemsEmpty')));
   for (const { it, idx } of items) listEl.append(itemCard(iso, rev, sheet, it, idx, rerender));
+
+  // manual items: OCR can miss one, or the ISO was typed in by hand
+  const addBtn = el('button', { class: 'big-btn secondary' }, '+ ' + t('addItem'));
+  addBtn.onclick = () => addItemSheet(iso, sheet, rerender);
+  c.append(addBtn);
 
   // continuations at the bottom (R10)
   if (sheet.conts.length) {
@@ -373,6 +459,47 @@ function prettyLabel(it) {
   if (it.kind === 'spool') return it.label;
   if (it.kind === 'weld') return it.label;
   return it.label;
+}
+
+// ---------- add an item by hand ----------
+function addItemSheet(iso, sheet, rerender) {
+  const root = document.getElementById('overlay-root');
+  const close = () => root.innerHTML = '';
+  const kinds = ['spool', 'weld', 'valve', 'fitting', 'support', 'blind'];
+  const labelFor = k => t(k === 'spool' ? 'kindSpool' : k === 'weld' ? 'kindWeld' : k === 'valve' ? 'kindValve'
+    : k === 'fitting' ? 'kindFitting' : k === 'support' ? 'kindSupport' : 'kindBlind');
+  const nextSpool = () => {
+    const nums = sheet.items.filter(i => i.kind === 'spool')
+      .map(i => +(((i.label || '').match(/\d+/) || [0])[0]));
+    return 'SP' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0');
+  };
+  let kind = 'spool';
+  const chips = el('div', { class: 'chips' });
+  const inp = el('input', { type: 'text', class: 'num', placeholder: t('itemLabel') });
+  inp.value = nextSpool();
+  const renderKinds = () => {
+    chips.innerHTML = '';
+    for (const k of kinds) {
+      const ch = el('button', { class: 'chip' + (k === kind ? ' on' : '') }, labelFor(k));
+      ch.onclick = () => { kind = k; if (k === 'spool') inp.value = nextSpool(); renderKinds(); };
+      chips.append(ch);
+    }
+  };
+  renderKinds();
+  const save = el('button', { class: 'big-btn' }, t('save'));
+  save.onclick = async () => {
+    const label = inp.value.trim().toUpperCase();
+    if (!label) { inp.focus(); return; }
+    sheet.items.push({ kind, label, x: 0, y: 0, w: 0, h: 0, manual: true });
+    await store.putIso(iso);
+    close(); rerender();
+  };
+  const box = el('div', { class: 'sheet' }, el('div', { class: 'grab' }),
+    el('h2', {}, t('addItem')),
+    el('div', { class: 'section-label' }, t('itemKind')),
+    chips, inp,
+    el('div', { class: 'btn-row' }, save, el('button', { class: 'big-btn secondary', onclick: close }, t('cancel'))));
+  root.append(el('div', { class: 'menu-backdrop', onclick: close }), box);
 }
 
 // ---------- punch bottom sheet ----------

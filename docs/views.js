@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=22';
-import { store, settings } from './store.js?v=22';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=22';
-import { orderItems, isoFromFileName } from './parser.js?v=22';
+import { t, isRTL } from './i18n.js?v=31';
+import { store, settings } from './store.js?v=31';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=31';
+import { orderItems, isoFromFileName } from './parser.js?v=31';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -598,9 +598,15 @@ function punchSheet(iso, rev, sheet, it, idx, rerender) {
 }
 
 // ---------- drawing view: the ISO page itself, tap an item ----------
+// The hash can fire twice for one navigation, which used to draw the screen
+// twice and leave two headers stacked. Only the newest render may paint.
+let drawSeq = 0;
 export async function drawingView(app, isoId) {
+  const my = ++drawSeq;
   const iso = await store.getIso(isoId);
+  if (my !== drawSeq) return;
   if (!iso || !iso.sheets || !iso.sheets.length) return isoView(app, isoId);
+  app.innerHTML = '';
   window.__cdIso = iso.id;
   const rev = await store.getReview(iso.id);
   const sheets = iso.sheets;

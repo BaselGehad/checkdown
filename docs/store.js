@@ -57,8 +57,10 @@ export const store = {
 export const settings = {
   get theme() { return localStorage.getItem('cd.theme') || 'light'; },
   set theme(v) { localStorage.setItem('cd.theme', v); document.documentElement.dataset.theme = v; },
-  get palette() { return localStorage.getItem('cd.palette') || 'instinct'; },
-  set palette(v) { localStorage.setItem('cd.palette', v); document.documentElement.dataset.palette = v; },
+  // One palette only: the cream/brown/green look. Any saved 'blue' value from
+  // older builds is dropped on load so a stale setting cannot resurface.
+  get palette() { return 'instinct'; },
+  set palette(v) { document.documentElement.dataset.palette = 'instinct'; },
   get categories() {
     try { return JSON.parse(localStorage.getItem('cd.categories')) || ['A1', 'A', 'B']; }
     catch { return ['A1', 'A', 'B']; }
@@ -66,6 +68,11 @@ export const settings = {
   set categories(v) { localStorage.setItem('cd.categories', JSON.stringify(v)); },
 };
 export function applySettings() {
+  try {
+    const saved = localStorage.getItem('cd.palette');
+    if (saved && saved !== 'instinct') localStorage.removeItem('cd.palette');
+  } catch (e) {}
   document.documentElement.dataset.theme = settings.theme;
-  document.documentElement.dataset.palette = settings.palette;
+  document.documentElement.dataset.palette = 'instinct';
 }
+

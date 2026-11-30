@@ -74,7 +74,7 @@ function headerInfo(page) {
 }
 
 function bom(page) {
-  const its = page.items.filter(i => i.x >= BOM.minX && i.y > 240 && i.y < page.h - 95);
+  const its = page.items.filter(i => !i.tb && i.x >= BOM.minX && i.y > 240 && i.y < page.h - 95);
   const posIts = its.filter(i => RX.int.test(i.s) && i.x >= BOM.posX[0] && i.x <= BOM.posX[1]);
   const rows = [];
   for (const p of posIts) {
@@ -119,7 +119,8 @@ function shortDesc(desc) {
 }
 
 function sketch(page, bomRows) {
-  const its = page.items.filter(i => i.x < SKETCH_MAX_X && i.y > 200 && i.y < page.h - 80 && i.s.length < 60);
+  // Title-block crop words are for naming the ISO, not for the punch list.
+  const its = page.items.filter(i => !i.tb && i.x < SKETCH_MAX_X && i.y > 200 && i.y < page.h - 80 && i.s.length < 60);
   const used = new Set();
   const items = [], conts = [];
 

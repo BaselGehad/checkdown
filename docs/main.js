@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=21';
-import { store, settings, applySettings } from './store.js?v=21';
-import { parseFile } from './parser.js?v=21';
-import * as V from './views.js?v=21';
+import { t, setLang, getLang } from './i18n.js?v=22';
+import { store, settings, applySettings } from './store.js?v=22';
+import { parseFile } from './parser.js?v=22';
+import * as V from './views.js?v=22';
 
 applySettings();
 
@@ -133,6 +133,13 @@ function importBackup() {
 // phone cannot run out of memory on a 12000 px canvas.
 const OCR_MAX_PX = 3600;
 const OCR_RETRY_PX = 2200;
+// An old phone cannot hold a 3600 px A3 canvas: the render throws, OCR never
+// runs, and the page ends up with no text at all. Cap the first pass lower on
+// small devices (and use a smaller page image) so the read still happens.
+const SMALL_DEVICE = (typeof navigator !== 'undefined') &&
+  ((navigator.deviceMemory || 8) <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || ''));
+const OCR_FIRST_PX = SMALL_DEVICE ? 1800 : OCR_MAX_PX;
+const OCR_SMALL_PX = 1300;
 const OCR_IDLE_MS = 180000;
 
 let tessWorkerPromise = null;
@@ -208,17 +215,28 @@ async function ocrPage(page, onProgress, capPx) {
 
 // Render one page to a JPEG data URL so the drawing screen can show the real
 // ISO page without keeping the whole PDF around.
-async function pageThumb(page, maxW = 1400) {
-  const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(2, maxW / Math.max(base.width, base.height));
-  const vp = page.getViewport({ scale });
-  const c = document.createElement('canvas');
-  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  await page.render({ canvasContext: ctx, viewport: vp }).promise;
-  return c.toDataURL('image/jpeg', 0.72);
+async function pageThumb(page, maxW = (SMALL_DEVICE ? 1100 : 1400)) {
+  // A sheet without its image is useless: the drawing screen has nothing to
+  // show. So never give up after one try - step down the size, which costs less
+  // memory each time, and only return null when every size failed.
+  let lastErr = null;
+  for (const w of [maxW, 900, 640]) {
+    try {
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, w / Math.max(base.width, base.height));
+      const vp = page.getViewport({ scale });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const url = c.toDataURL('image/jpeg', 0.72);
+      if (url && url.length > 800) return url;
+    } catch (e) { lastErr = e; }
+  }
+  console.warn('[checkdown] page image failed:', lastErr && lastErr.message);
+  return null;
 }
 
 async function readPdf(file, onStep) {
@@ -253,24 +271,31 @@ async function readPdf(file, onStep) {
     if (items.length < 40 && !textBased) {
       try {
         onStep && onStep(p, doc.numPages, 'ocr', 0);
-        let o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f));
+        // The first pass can throw outright on a low-memory phone (the canvas
+        // never fits). That is not a dead end: try once at a smaller size
+        // before falling back, and remember that it failed so the screen can
+        // say so plainly instead of pretending the sheet is empty.
+        let o = null, ocrErr = null;
+        try { o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), OCR_FIRST_PX); }
+        catch (e) { ocrErr = e; }
         // A page that reads almost nothing is usually a render the phone could
-        // not hold in memory. Retry once smaller, which costs less memory, and
-        // keep whichever read more.
-        if (o.items.length < 40) {
+        // not hold in memory. Retry once smaller and keep whichever read more.
+        if (!o || o.items.length < 40) {
           try {
-            const o2 = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), OCR_RETRY_PX);
-            if (o2.items.length > o.items.length) o = o2;
-          } catch (e) {}
+            const o2 = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), o ? OCR_RETRY_PX : OCR_SMALL_PX);
+            if (!o || o2.items.length > o.items.length) o = o2;
+          } catch (e) { ocrErr = ocrErr || e; }
         }
-        const thumb = await pageThumb(page).catch(() => null);
-        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 }); continue; }
-        pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 });
-        continue;
-      } catch (e) { /* keep as unreadable below */ }
+        const thumb = await pageThumb(page);
+        if (o) {
+          pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 });
+          continue;
+        }
+        console.warn('[checkdown] OCR failed on page ' + p + ':', ocrErr && ocrErr.message);
+      } catch (e) { console.warn('[checkdown] page ' + p + ' OCR branch failed:', e && e.message); }
     }
-    const thumb = await pageThumb(page).catch(() => null);
-    pages.push({ page: p, w: page.view[2], h: page.view[3], items, img: thumb, rot: page.rotate || 0 });
+    const thumb = await pageThumb(page);
+    pages.push({ page: p, w: page.view[2], h: page.view[3], items, img: thumb, rot: page.rotate || 0, noText: items.length < 40 });
   }
   return pages;
 }

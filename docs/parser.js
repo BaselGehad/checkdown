@@ -282,6 +282,31 @@ function ocrGroupKey(fullNo) {
   return (serial || segs[0]) + '|' + tail;
 }
 
+// OCR of the same ISO number differs page to page by a stray character
+// ("1B03A02" -> "11B03A02"), which used to split one ISO into several entries.
+// Compare the digits only, and allow a couple of edits.
+function digitsOf(s) { return String(s || '').replace(/\D/g, ''); }
+function editDistance(a, b) {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 3) return 99;
+  let prev = new Array(n + 1), cur = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    cur[0] = i;
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    const t = prev; prev = cur; cur = t;
+  }
+  return prev[n];
+}
+function sameIsoDigits(a, b) {
+  const da = digitsOf(a), db = digitsOf(b);
+  if (da.length < 8 || db.length < 8) return da === db;
+  return editDistance(da, db) <= 2;
+}
+
 // Read an ISO number out of a file name like
 // "9799-079254C-1B03A02-ISO-UTA-1B03618789-0001_0C.pdf" -> area 1B03A02, ISO 1B03618789-0001.
 export function isoFromFileName(fileName) {
@@ -313,7 +338,16 @@ export function parseFile(pages, fileName) {
     if (!tb.isoId) { warnings.push({ page: page.page, key: 'noTitle' }); continue; }
     const fullNo = tb.isoId.includes('-') && tb.subline && !tb.isoId.endsWith(tb.subline)
       ? tb.isoId + '-' + tb.subline : tb.isoId;
-    const key = page.ocr ? ocrGroupKey(fullNo) : fullNo;
+    let key = page.ocr ? ocrGroupKey(fullNo) : fullNo;
+    if (page.ocr && !isos.has(key)) {
+      // The same ISO read slightly differently on another page: join that
+      // entry instead of starting a second one.
+      for (const k of isos.keys()) {
+        if (k.startsWith('file:')) continue;
+        const seen = isos.get(k);
+        if (seen && sameIsoDigits(seen.id, fullNo)) { key = k; break; }
+      }
+    }
     if (!isos.has(key)) isos.set(key, {
       id: fullNo, fileName,
       subArea: (fullNo.match(/^([A-Z0-9]+)-/) || [])[1] || '',

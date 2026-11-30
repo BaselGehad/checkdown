@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=16';
-import { store, settings } from './store.js?v=16';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=16';
-import { orderItems, isoFromFileName } from './parser.js?v=16';
+import { t, isRTL } from './i18n.js?v=17';
+import { store, settings } from './store.js?v=17';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=17';
+import { orderItems, isoFromFileName } from './parser.js?v=17';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -742,7 +742,7 @@ export async function drawingView(app, isoId) {
           el('div', { class: 'dwg-l2 num' }, [it.sub, t('sheet', { n: sheet.n })].filter(Boolean).join(' · ')))),
       el('div', { class: 'dwg-two' },
         el('button', { class: 'dwg-big ok', onclick: () => mark('match') }, t('match')),
-        el('button', { class: 'dwg-big bad', onclick: () => { close(); punchSheet(iso, rev, sheet, it, i, paint); } }, t('notMatch'))),
+        el('button', { class: 'dwg-big bad', onclick: () => { close(); punchSheet(iso, rev, sheet, it, i, paint); } }, t('wrong'))),
       el('button', { class: 'dwg-more', onclick: () => { close(); punchSheet(iso, rev, sheet, it, i, paint); } }, t('more')));
     root.append(el('div', { class: 'sheet-backdrop', onclick: close }), card);
   };

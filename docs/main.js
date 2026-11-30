@@ -125,11 +125,12 @@ function importBackup() {
 }
 
 // ---------- PDF loading ----------
-// OCR budget: the old build rendered at scale 3, which on an A1 sheet is
-// ~5000x3500 px and takes minutes on an older phone. Cap the long side instead;
-// coordinates are normalized to the 1684x1191 reference grid anyway, so a
-// smaller render costs no accuracy in the parser's terms.
-const OCR_MAX_PX = 2400;
+// OCR render budget. Measured on the real A3 scan: the title block survives at
+// scale 3 (3572 px wide) but NOT at 2400 px - the ISO number comes back empty
+// there, so a lower render saves ~1.4x time and loses the ISO. 3600 px keeps
+// scale 3 for A3 sheets and only bounds genuinely huge sheets (A0) so an older
+// phone cannot run out of memory on a 12000 px canvas.
+const OCR_MAX_PX = 3600;
 const OCR_IDLE_MS = 180000;
 
 let tessWorkerPromise = null;

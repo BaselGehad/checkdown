@@ -58,7 +58,11 @@ export async function home(app) {
 
 export function pickFiles() {
   const inp = el('input', { type: 'file', accept: '.pdf,application/pdf', multiple: '' });
-  inp.onchange = () => inp.files.length && runImport([...inp.files]);
+  inp.onchange = () => { if (inp.files.length) runImport([...inp.files]); inp.remove(); };
+  // Keep the input in the document: some mobile browsers ignore a click on a
+  // detached file input, and it lets a test drive the import.
+  inp.style.display = 'none';
+  document.body.append(inp);
   inp.click();
 }
 

@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=11';
-import { store, settings } from './store.js?v=11';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=11';
-import { orderItems, isoFromFileName } from './parser.js?v=11';
+import { t, isRTL } from './i18n.js?v=12';
+import { store, settings } from './store.js?v=12';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=12';
+import { orderItems, isoFromFileName } from './parser.js?v=12';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -99,6 +99,7 @@ function warnInfo(w) {
     case 'noTitle': return { title: t('noTitleMsg'), hint: t('warnNoTitle') };
     case 'fromFileName': return { title: t('fromFileName'), hint: '' };
     case 'noBom': return { title: t('warnNoBom'), hint: '' };
+    case 'noItems': return { title: t('noItemsTitle'), hint: t('warnNoItems') };
     case 'packNameMissing': return { title: t('packNameMissing'), hint: t('warnPack') };
     default: return { title: w.msg || w.key, hint: '' };
   }
@@ -129,7 +130,10 @@ function confirmView(app, batch, files) {
       c.append(el('div', { class: 'card flat' },
         el('div', { style: 'font-weight:700' }, el('span', { class: 'num' }, sub)),
         el('div', { class: 'sub num', style: 'font-size:.82rem;color:var(--ink-soft)' },
-          list.map(i => `${shortIso(i.id)} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''})`).join(' · '))));
+          list.map(i => {
+            const items = i.sheets.reduce((a, sh) => a + sh.items.length, 0);
+            return `${shortIso(i.id)} (${t('sheetCount', { n: i.sheets.length }).replace(':', '')}${i.bom.totalSpools ? ', ' + t('spoolCount', { n: i.bom.totalSpools }).replace(':', '') : ''}, ${t('itemsRead', { n: items }).replace(':', '')})`;
+          }).join(' · '))));
     }
   }
 
@@ -302,6 +306,15 @@ export async function isoView(app, isoId) {
   c.append(el('div', { class: 'card' }, el('div', { class: 'section-label' }, t('isoInfo')),
     el('dl', { class: 'kv num' }, info.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))));
 
+  if (!iso.sheets.some(sh => sh.items.length)) {
+    const first = iso.sheets[0] && iso.sheets[0].n;
+    const go = el('button', { class: 'big-btn' }, t('openAndAdd'));
+    go.onclick = () => location.hash = `#/sheet/${enc(iso.id)}/${first || 1}`;
+    c.append(el('div', { class: 'card' },
+      el('div', { style: 'font-weight:700;margin-bottom:4px' }, t('noItemsTitle')),
+      el('div', { class: 'sub', style: 'font-size:.82rem;color:var(--ink-soft);margin-bottom:10px' }, t('warnNoItems')),
+      go));
+  }
   c.append(el('div', { class: 'section-label' }, t('sheets')));
   for (const s of iso.sheets) {
     const sr = rev.sheets[s.n] || {};

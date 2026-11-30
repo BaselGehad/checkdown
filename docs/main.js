@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=9';
-import { store, settings, applySettings } from './store.js?v=9';
-import { parseFile } from './parser.js?v=9';
-import * as V from './views.js?v=9';
+import { t, setLang, getLang } from './i18n.js?v=10';
+import { store, settings, applySettings } from './store.js?v=10';
+import { parseFile } from './parser.js?v=10';
+import * as V from './views.js?v=10';
 
 applySettings();
 

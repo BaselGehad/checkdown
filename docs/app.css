@@ -240,3 +240,15 @@ textarea { min-height: 84px; resize: vertical; }
 .upload-zone .uz-title { font-weight: 700; font-size: .92rem; }
 .upload-zone .uz-sub { font-size: .76rem; color: var(--ink-soft); }
 
+
+/* ---- review screen: collapsible warnings + stacked actions ---- */
+.warn-box { padding: 10px 12px; }
+.warn-box > summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--ink); list-style: none; }
+.warn-box > summary::-webkit-details-marker { display: none; }
+.warn-box > summary::before { content: '▸ '; color: var(--accent-strong); }
+.warn-box[open] > summary::before { content: '▾ '; }
+.warn-box .warn-list { margin-top: 8px; }
+.warn-hint { font-size: .76rem; color: var(--ink-soft); margin: 2px 0 8px; }
+.sticky-bottom .big-btn + .big-btn, .sticky-bottom .big-btn + .link-btn { margin-top: 8px; }
+.btn-row { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.sheet input[type=text] { width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-family: inherit; font-size: 1rem; }

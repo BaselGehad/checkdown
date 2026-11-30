@@ -274,10 +274,11 @@ function ocrGroupKey(fullNo) {
   // Only the serial and the sheet group decide identity. The area segment is
   // the noisiest part of an OCR read ("1B03A02" comes back as "11B03A02"), and
   // keying on it split one ISO into two separate entries.
-  const segs = fullNo.split('-');
+  const clean = String(fullNo || '').replace(/[^A-Z0-9-]/gi, '').replace(/-+/g, '-').replace(/-$/, '');
+  const segs = clean.split('-');
   let serial = '';
   for (const s of segs) { const d = (s.match(/\d/g) || []).length; if (d >= 5 && d > (serial.match(/\d/g) || []).length) serial = s; }
-  const tail = (fullNo.match(/-(\d{4})$/) || [])[1] || '';
+  const tail = (clean.match(/-(\d{4})$/) || [])[1] || '';
   return (serial || segs[0]) + '|' + tail;
 }
 

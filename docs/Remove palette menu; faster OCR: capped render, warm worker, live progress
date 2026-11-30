@@ -42,7 +42,6 @@ const ICONS = {
   data: '<svg viewBox="0 0 24 24"><path d="M12 3C7 3 4 5 4 7v10c0 2 3 4 8 4s8-2 8-4V7c0-2-3-4-8-4zm0 2c4.4 0 6 1.3 6 2s-1.6 2-6 2-6-1.3-6-2 1.6-2 6-2zm-6 6.2C7 12.3 9.3 13 12 13s5-.7 6-1.8V15c0 .7-1.6 2-6 2s-6-1.3-6-2z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><path d="M11 10h2v8h-2zm0-6h2v2h-2zm1-2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/></svg>',
   reverse: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v2zm10 10H7v-3l-4 4 4 4v-3h12v-2z"/></svg>',
-  palette: '<svg viewBox="0 0 24 24"><path d="M12 2s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/></svg>',
 };
 export const icon = n => ICONS[n] || '';
 
@@ -76,8 +75,6 @@ function openMenu() {
       el('div', {}, el('div', { style: 'font-weight:700' }, 'CheckDown'), el('div', { style: 'font-size:.78rem;opacity:.8' }, t('tagline')))),
     el('div', { class: 'menu-body' },
       el('button', { class: 'menu-item', onclick: () => { close(); V.pickFiles(); }, html: icon('upload') }, t('add')),
-      el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
-      el('button', { class: 'menu-item', onclick: () => { settings.palette = settings.palette === 'blue' ? 'instinct' : 'blue'; close(); }, html: icon('palette') }, t('palette')),
       el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
       el('button', { class: 'menu-item', onclick: () => { close(); exportBackup(); }, html: icon('data') }, t('exportData')),
       el('button', { class: 'menu-item', onclick: () => { close(); importBackup(); }, html: icon('upload') }, t('importData')),
@@ -128,14 +125,28 @@ function importBackup() {
 }
 
 // ---------- PDF loading ----------
+// OCR budget: the old build rendered at scale 3, which on an A1 sheet is
+// ~5000x3500 px and takes minutes on an older phone. Cap the long side instead;
+// coordinates are normalized to the 1684x1191 reference grid anyway, so a
+// smaller render costs no accuracy in the parser's terms.
+const OCR_MAX_PX = 2400;
+const OCR_IDLE_MS = 180000;
+
 let tessWorkerPromise = null;
+let tessIdleTimer = null;
+let ocrLogger = null;
+
 function loadTesseract() {
   if (!tessWorkerPromise) tessWorkerPromise = new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js';
     s.onload = async () => {
-      try { res(await window.Tesseract.createWorker('eng')); }
-      catch (e) { tessWorkerPromise = null; rej(e); }
+      try {
+        // LSTM-only engine, and a logger so the screen can show real progress.
+        res(await window.Tesseract.createWorker('eng', 1, {
+          logger: m => { if (ocrLogger) ocrLogger(m); },
+        }));
+      } catch (e) { tessWorkerPromise = null; rej(e); }
     };
     s.onerror = () => { tessWorkerPromise = null; rej(new Error('OCR library could not load')); };
     document.head.append(s);
@@ -143,19 +154,37 @@ function loadTesseract() {
   return tessWorkerPromise;
 }
 async function terminateTesseract() {
+  clearTimeout(tessIdleTimer);
   if (!tessWorkerPromise) return;
-  try { (await tessWorkerPromise).terminate(); } catch (e) {}
+  const w = tessWorkerPromise;
   tessWorkerPromise = null;
+  try { (await w).terminate(); } catch (e) {}
+}
+// Keep the worker (engine + language data) warm between imports so the next
+// scan skips the 3-8s init; release it after a few idle minutes or on hide.
+function keepTesseractWarm() {
+  clearTimeout(tessIdleTimer);
+  tessIdleTimer = setTimeout(() => terminateTesseract(), OCR_IDLE_MS);
+}
+let importActive = false;
+if (typeof document !== 'undefined') {
+  // Free the worker when the tab is hidden, but never mid-import.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !importActive) terminateTesseract(); });
+  window.addEventListener('pagehide', () => terminateTesseract());
 }
 
-async function ocrPage(page) {
+async function ocrPage(page, onProgress) {
   const worker = await loadTesseract();
-  const scale = 3;
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(3, Math.max(1.2, OCR_MAX_PX / Math.max(base.width, base.height)));
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
-  canvas.width = viewport.width; canvas.height = viewport.height;
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  const res = await worker.recognize(canvas, {}, { tsv: true });
+  canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height);
+  await page.render({ canvasContext: canvas.getContext('2d', { willReadFrequently: true }), viewport }).promise;
+  ocrLogger = m => { if (m.status === 'recognizing text' && onProgress) onProgress(m.progress || 0); };
+  let res;
+  try { res = await worker.recognize(canvas, {}, { tsv: true, text: false, blocks: false }); }
+  finally { ocrLogger = null; }
   const rows = (res.data.tsv || '').split('\n').slice(1).map(l => l.split('\t'));
   const words = rows.filter(r => r[0] === '5' && r[11] && r[11].trim());
   // Work in the displayed frame (rotation already applied by the viewport),
@@ -179,8 +208,9 @@ async function readPdf(file, onStep) {
   const doc = await pdfjsLib.getDocument({ data: buf }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
-    onStep && onStep(p, doc.numPages, false);
+    onStep && onStep(p, doc.numPages, 'parse', 0);
     const page = await doc.getPage(p);
+    // Text layer first: pages that already have text skip OCR entirely.
     const tc = await page.getTextContent();
     const items = tc.items.filter(i => i.str.trim()).map(i => ({
       s: i.str, x: Math.round(i.transform[4] * 10) / 10, y: Math.round(i.transform[5] * 10) / 10,
@@ -188,8 +218,8 @@ async function readPdf(file, onStep) {
     }));
     if (items.length < 40) {
       try {
-        onStep && onStep(p, doc.numPages, true);
-        const o = await ocrPage(page);
+        onStep && onStep(p, doc.numPages, 'ocr', 0);
+        const o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f));
         if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg }); continue; }
       } catch (e) { /* keep as unreadable below */ }
     }
@@ -200,6 +230,12 @@ async function readPdf(file, onStep) {
 
 export async function importFiles(files, onStep) {
   const batch = { isos: [], warnings: [], packName: null, cover: false, files: files.length };
+  importActive = true;
+  try { return await importFilesInner(files, onStep, batch); }
+  finally { importActive = false; keepTesseractWarm(); }
+}
+
+async function importFilesInner(files, onStep, batch) {
   for (const f of files) {
     try {
       const pages = await readPdf(f, onStep);
@@ -212,7 +248,6 @@ export async function importFiles(files, onStep) {
     }
   }
   batch.type = batch.cover ? 'pack' : (files.length > 1 ? 'group' : 'single');
-  terminateTesseract();
   return batch;
 }
 
@@ -251,3 +286,4 @@ export async function route() {
 window.addEventListener('hashchange', route);
 route();
 showIntro();
+

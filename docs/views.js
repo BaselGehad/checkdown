@@ -628,15 +628,8 @@ export async function drawingView(app, isoId) {
     head.append(header({
       title: shortIso(iso.id),
       back: '#/',
-      sub: `${t('sheetOf', { n: sheet.n, total: iso.sheets.length })}`,
-      progress: null,
+      sub: `${t('sheet', { n: sheet.n })}/${iso.sheets.length} · ${c.done}/${c.total} · ${t('notMatch')} ${c.bad}`,
     }));
-    // plain (not tappable) counters, as he asked
-    const pill = el('div', { class: 'dwg-pill num' },
-      `${c.done}/${c.total}`, el('span', { class: 'dwg-sep' }, '·'), `${t('notMatch')} ${c.bad}`);
-    head.querySelector('.app-header .row').insertBefore(pill, head.querySelector('.app-header .row').children[1]);
-    const sheetBtn = el('button', { class: 'dwg-sheetbtn', onclick: chooseSheet }, `${t('sheet', { n: sheet.n })}/${iso.sheets.length}`);
-    head.querySelector('.app-header .row').insertBefore(sheetBtn, pill);
 
     wrap.innerHTML = '';
     const stage = el('div', { class: 'dwg-stage' });
@@ -665,7 +658,72 @@ export async function drawingView(app, isoId) {
     });
     stage.append(paper);
     wrap.append(stage);
+    attachGestures(stage, paper);
     try { sessionStorage.setItem('cd.dwg.' + iso.id, String(idx)); } catch (e) {}
+  };
+
+
+  // Pinch to zoom, drag to pan, swipe to change sheet. A 40-item ISO page on a
+  // phone is unreadable without it, and the dots need room to separate.
+  let zs = 1, zx = 0, zy = 0;
+  const applyZoom = paper => {
+    paper.style.transform = `translate(${zx}px,${zy}px) scale(${zs})`;
+    paper.style.setProperty('--inv', 1 / zs);
+  };
+  const clampZoom = stage => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    zx = Math.min(0, Math.max(w - w * zs, zx));
+    zy = Math.min(0, Math.max(h - h * zs, zy));
+  };
+  const zoomAt = (stage, paper, f, cx, cy) => {
+    const ns = Math.min(6, Math.max(1, zs * f)), k = ns / zs;
+    zx = cx - (cx - zx) * k; zy = cy - (cy - zy) * k; zs = ns;
+    clampZoom(stage); applyZoom(paper);
+  };
+  const attachGestures = (stage, paper) => {
+    zs = 1; zx = 0; zy = 0; applyZoom(paper);
+    const pts = new Map();
+    let start = null, moved = false, t0 = 0, x0 = 0;
+    stage.addEventListener('pointerdown', e => {
+      stage.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) { start = { x: e.clientX - zx, y: e.clientY - zy }; moved = false; t0 = Date.now(); x0 = e.clientX; }
+    });
+    stage.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = [...pts.values()];
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        const cur = [...pts.values()];
+        const d0 = Math.hypot(prev[0].x - prev[1].x, prev[0].y - prev[1].y) || 1;
+        const d1 = Math.hypot(cur[0].x - cur[1].x, cur[0].y - cur[1].y) || 1;
+        const r = stage.getBoundingClientRect();
+        zoomAt(stage, paper, d1 / d0, (cur[0].x + cur[1].x) / 2 - r.left, (cur[0].y + cur[1].y) / 2 - r.top);
+        moved = true; start = null;
+      } else if (start) {
+        const nx = e.clientX - start.x, ny = e.clientY - start.y;
+        if (Math.abs(nx - zx) > 6 || Math.abs(ny - zy) > 6) moved = true;
+        zx = nx; zy = ny; clampZoom(stage); applyZoom(paper);
+      }
+    });
+    const end = e => {
+      pts.delete(e.pointerId);
+      if (pts.size === 0) {
+        const dx = e.clientX - x0;
+        if (!moved && zs === 1 && Date.now() - t0 < 600 && Math.abs(dx) > 60) {
+          const n = dx < 0 ? Math.min(sheets.length - 1, idx + 1) : Math.max(0, idx - 1);
+          if (n !== idx) { idx = n; paint(); return; }
+        }
+        start = null;
+      }
+    };
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', e => { pts.delete(e.pointerId); start = null; });
+    stage.addEventListener('dblclick', e => {
+      const r = stage.getBoundingClientRect();
+      if (zs > 1.2) { zs = 1; zx = 0; zy = 0; applyZoom(paper); }
+      else zoomAt(stage, paper, 2.4, e.clientX - r.left, e.clientY - r.top);
+    });
   };
 
   const openCard = (sheet, it, i) => {

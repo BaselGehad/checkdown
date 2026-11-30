@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=15';
-import { store, settings } from './store.js?v=15';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=15';
-import { orderItems, isoFromFileName } from './parser.js?v=15';
+import { t, isRTL } from './i18n.js?v=16';
+import { store, settings } from './store.js?v=16';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=16';
+import { orderItems, isoFromFileName } from './parser.js?v=16';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -277,7 +277,7 @@ export async function subView(app, tabId, sub) {
     if (!hits.length) listEl.append(el('div', { class: 'empty' }, t('noResults')));
     for (const iso of hits.sort((a, b) => a.id.localeCompare(b.id))) {
       const p = isoProgress(iso, reviews[iso.id] || { items: {} });
-      listEl.append(el('button', { class: 'list-row', onclick: () => location.hash = '#/iso/' + enc(iso.id) },
+      listEl.append(el('button', { class: 'list-row', onclick: () => location.hash = '#/draw/' + enc(iso.id) },
         el('span', { class: 'dot' + (p.total && p.done === p.total ? ' ok' : p.bad ? ' bad' : '') }),
         el('div', { class: 'grow' },
           el('div', { class: 'title num' }, iso.id),
@@ -364,7 +364,7 @@ export async function sheetView(app, isoId, sheetN, startKey) {
   const spoolN = sheet.items.filter(i => i.kind === 'spool').length;
   app.append(header({
     title: `${shortIso(iso.id)}`, sub: `${t('sheetOf', { n: sheetN, total: iso.sheetCount || iso.sheets.length })} · ${t('spoolsOnSheet', { n: spoolN })}`,
-    back: '#/iso/' + enc(isoId),
+    back: '#/draw/' + enc(isoId),
     progress: { pct: Math.round(pr.done / (pr.total || 1) * 100), label: t('itemsChecked', pr) },
   }));
   const c = el('div', { class: 'content' });
@@ -595,6 +595,118 @@ function punchSheet(iso, rev, sheet, it, idx, rerender) {
   cancel.onclick = close;
   box.append(save, clr, cancel);
   root.append(el('div', { class: 'sheet-backdrop', onclick: close }), box);
+}
+
+// ---------- drawing view: the ISO page itself, tap an item ----------
+export async function drawingView(app, isoId) {
+  const iso = await store.getIso(isoId);
+  if (!iso || !iso.sheets || !iso.sheets.length) return isoView(app, isoId);
+  window.__cdIso = iso.id;
+  const rev = await store.getReview(iso.id);
+  const sheets = iso.sheets;
+  let idx = 0;
+  try { const v = sessionStorage.getItem('cd.dwg.' + iso.id); if (v != null) idx = Math.min(sheets.length - 1, Math.max(0, +v)); } catch (e) {}
+
+  const allKeys = sheets.flatMap(s => s.items.map((it, i) => itemKey(s.n, it, i)));
+  const counts = () => {
+    let done = 0, bad = 0;
+    for (const k of allKeys) {
+      const m = rev.items[k];
+      if (m && m.status && m.status !== 'pending') { done++; if (m.status !== 'match') bad++; }
+    }
+    return { done, bad, total: allKeys.length };
+  };
+
+  const head = el('div');
+  const wrap = el('div');
+  app.append(head, wrap);
+
+  const paint = () => {
+    const sheet = sheets[idx];
+    const c = counts();
+    head.innerHTML = '';
+    head.append(header({
+      title: shortIso(iso.id),
+      back: '#/',
+      sub: `${t('sheetOf', { n: sheet.n, total: iso.sheets.length })}`,
+      progress: null,
+    }));
+    // plain (not tappable) counters, as he asked
+    const pill = el('div', { class: 'dwg-pill num' },
+      `${c.done}/${c.total}`, el('span', { class: 'dwg-sep' }, '·'), `${t('notMatch')} ${c.bad}`);
+    head.querySelector('.app-header .row').insertBefore(pill, head.querySelector('.app-header .row').children[1]);
+    const sheetBtn = el('button', { class: 'dwg-sheetbtn', onclick: chooseSheet }, `${t('sheet', { n: sheet.n })}/${iso.sheets.length}`);
+    head.querySelector('.app-header .row').insertBefore(sheetBtn, pill);
+
+    wrap.innerHTML = '';
+    const stage = el('div', { class: 'dwg-stage' });
+    const paper = el('div', { class: 'dwg-paper' });
+    if (sheet.img) paper.append(el('img', { src: sheet.img, alt: '' }));
+    else paper.append(el('div', { class: 'dwg-noimg' }, t('noPageImage')));
+    const rot = sheet.rot || 0, pw = sheet.pw || 1684, ph = sheet.ph || 1191;
+    const pos = it => {
+      let x = it.x / pw, y = 1 - it.y / ph;
+      if (rot === 90) { const q = x; x = y; y = 1 - q; }
+      else if (rot === 180) { x = 1 - x; y = 1 - y; }
+      else if (rot === 270) { const q = x; x = 1 - y; y = q; }
+      return [x * 100, y * 100];
+    };
+    sheet.items.forEach((it, i) => {
+      const k = itemKey(sheet.n, it, i);
+      const st = (rev.items[k] || {}).status || '';
+      const [x, y] = pos(it);
+      const b = el('button', {
+        class: 'dwg-dot' + (st === 'match' ? ' ok' : (st ? ' bad' : '')),
+        style: `left:${x.toFixed(2)}%;top:${y.toFixed(2)}%`,
+        'aria-label': prettyLabel(it),
+      }, String(i + 1));
+      b.onclick = e => { e.stopPropagation(); openCard(sheet, it, i); };
+      paper.append(b);
+    });
+    stage.append(paper);
+    wrap.append(stage);
+    try { sessionStorage.setItem('cd.dwg.' + iso.id, String(idx)); } catch (e) {}
+  };
+
+  const openCard = (sheet, it, i) => {
+    const k = itemKey(sheet.n, it, i);
+    const root = document.getElementById('overlay-root');
+    const close = () => root.innerHTML = '';
+    const mark = async st => {
+      rev.items[k] = { ...(rev.items[k] || {}), status: st };
+      await store.putReview(rev); close(); paint();
+    };
+    const card = el('div', { class: 'dwg-card' },
+      el('div', { class: 'dwg-who' },
+        el('div', { class: 'dwg-n num' }, String(i + 1)),
+        el('div', { class: 'grow' },
+          el('div', { class: 'dwg-l1 num' }, prettyLabel(it)),
+          el('div', { class: 'dwg-l2 num' }, [it.sub, t('sheet', { n: sheet.n })].filter(Boolean).join(' · ')))),
+      el('div', { class: 'dwg-two' },
+        el('button', { class: 'dwg-big ok', onclick: () => mark('match') }, t('match')),
+        el('button', { class: 'dwg-big bad', onclick: () => { close(); punchSheet(iso, rev, sheet, it, i, paint); } }, t('notMatch'))),
+      el('button', { class: 'dwg-more', onclick: () => { close(); punchSheet(iso, rev, sheet, it, i, paint); } }, t('more')));
+    root.append(el('div', { class: 'sheet-backdrop', onclick: close }), card);
+  };
+
+  const chooseSheet = () => {
+    const root = document.getElementById('overlay-root');
+    const close = () => root.innerHTML = '';
+    const box = el('div', { class: 'sheet' }, el('div', { class: 'grab' }),
+      el('h2', {}, t('sheets')), el('div', { class: 'sub', style: 'color:var(--ink-soft);font-size:.8rem' }, shortIso(iso.id)));
+    sheets.forEach((sh, n) => {
+      let done = 0;
+      sh.items.forEach((it, i) => { const m = rev.items[itemKey(sh.n, it, i)]; if (m && m.status && m.status !== 'pending') done++; });
+      const b = el('button', { class: 'dwg-sheetrow' + (n === idx ? ' on' : '') },
+        el('span', { class: 'num' }, `${t('sheet', { n: sh.n })}`),
+        el('span', { class: 'num', style: 'color:var(--ink-soft)' }, `${done}/${sh.items.length}`));
+      b.onclick = () => { idx = n; close(); paint(); };
+      box.append(b);
+    });
+    root.append(el('div', { class: 'sheet-backdrop', onclick: close }), box);
+  };
+
+  paint();
 }
 
 // ---------- punch report ----------

@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=31';
-import { store, settings } from './store.js?v=31';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=31';
-import { orderItems, isoFromFileName } from './parser.js?v=31';
+import { t, isRTL } from './i18n.js?v=33';
+import { store, settings } from './store.js?v=33';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=33';
+import { orderItems, isoFromFileName } from './parser.js?v=33';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -625,7 +625,9 @@ export async function drawingView(app, isoId) {
 
   const head = el('div');
   const wrap = el('div');
-  app.append(head, wrap);
+  // Own the screen outright: whatever earlier renders left behind is dropped,
+  // so the drawing can never appear twice.
+  app.replaceChildren(head, wrap);
 
   // The screen opened with one copy of the sheets; items can change under it
   // (added by hand, or the file read again), so re-read the ISO and repaint.
@@ -641,6 +643,7 @@ export async function drawingView(app, isoId) {
   };
 
   const paint = () => {
+    app.replaceChildren(head, wrap);
     const sheet = sheets[idx];
     const c = counts();
     head.innerHTML = '';

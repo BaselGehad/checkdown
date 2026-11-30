@@ -10,7 +10,7 @@
   // phone running an old build after an update. If the deployed build is newer
   // than this page, reload once with a cache-busting query.
   (function () {
-    var BUILD = '23';
+    var BUILD = '24';
     try {
       if (sessionStorage.getItem('cd.reloaded') === BUILD) return;
       fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
@@ -27,14 +27,14 @@
 </script>
 <title>CheckDown</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=23">
+<link rel="stylesheet" href="app.css?v=24">
 </head>
 <body>
 <div id="app" aria-live="polite"></div>
 <div id="overlay-root"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
-<script type="module" src="main.js?v=23"></script>
+<script type="module" src="main.js?v=24"></script>
 </body>
 </html>
 

@@ -262,6 +262,17 @@ function ocrGroupKey(fullNo) {
   return segs[0] + '|' + serial;
 }
 
+// Read an ISO number out of a file name like
+// "9799-079254C-1B03A02-ISO-UTA-1B03618789-0001_0C.pdf" -> area 1B03A02, ISO 1B03618789-0001.
+export function isoFromFileName(fileName) {
+  const base = String(fileName || '').replace(/\.pdf$/i, '');
+  let m = base.match(/([0-9][A-Z0-9]{3,8})-ISO-([A-Z]{2,5})-(.+?-\d{4})(?=[._]|$)/i);
+  if (m) return { isoId: m[3].toUpperCase(), subArea: m[1].toUpperCase(), project: m[2].toUpperCase() };
+  m = base.match(/([A-Z0-9]{4,}-\d{4})(?=[._]|$)/i);
+  if (m) return { isoId: m[1].toUpperCase(), subArea: '', project: '' };
+  return null;
+}
+
 // Parse one file's pages -> isos found in it. pages: [{page,w,h,items:[{s,x,y,w,h}]}]
 export function parseFile(pages, fileName) {
   const warnings = [];
@@ -307,6 +318,20 @@ export function parseFile(pages, fileName) {
       iso.warnings.push({ key: 'spoolCount', found: labelSpools.size, stated: iso.bom.totalSpools });
     if (!iso.bom.rows.length) iso.warnings.push({ key: 'noBom' });
   }
+  // Fallback: his file names carry the ISO number, so a file whose title block
+  // never matched still produces an ISO instead of a dead end.
+  if (!isos.size) {
+    const guess = isoFromFileName(fileName);
+    if (guess) {
+      isos.set('file:' + guess.isoId, {
+        id: guess.isoId, fileName, subArea: guess.subArea, lineNo: null, rev: null,
+        sheetCount: null, header: {}, bom: { rows: [], totalSpools: null },
+        sheets: [{ n: 1, items: [], conts: [] }],
+        warnings: [{ key: 'fromFileName' }], manual: true,
+      });
+      warnings.push({ page: 1, key: 'fromFileName' });
+    }
+  }
   // pack name guess from cover page (far right of its bottom band)
   let packName = null;
   if (cover) {
@@ -316,3 +341,4 @@ export function parseFile(pages, fileName) {
   }
   return { isos: [...isos.values()], cover: !!cover, packName, warnings };
 }
+

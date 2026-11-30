@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=20';
-import { store, settings, applySettings } from './store.js?v=20';
-import { parseFile } from './parser.js?v=20';
-import * as V from './views.js?v=20';
+import { t, setLang, getLang } from './i18n.js?v=21';
+import { store, settings, applySettings } from './store.js?v=21';
+import { parseFile } from './parser.js?v=21';
+import * as V from './views.js?v=21';
 
 applySettings();
 
@@ -75,6 +75,7 @@ function openMenu() {
       el('div', {}, el('div', { style: 'font-weight:700' }, 'CheckDown'), el('div', { style: 'font-size:.78rem;opacity:.8' }, t('tagline')))),
     el('div', { class: 'menu-body' },
       el('button', { class: 'menu-item', onclick: () => { close(); V.pickFiles(); }, html: icon('upload') }, t('add')),
+      window.__cdIso ? el('button', { class: 'menu-item', onclick: () => { close(); location.hash = '#/iso/' + encodeURIComponent(window.__cdIso); }, html: icon('data') }, t('itemsList')) : null,
       el('hr', { style: 'border:none;border-top:1px solid var(--line);margin:8px 0' }),
       el('button', { class: 'menu-item', onclick: () => { close(); exportBackup(); }, html: icon('data') }, t('exportData')),
       el('button', { class: 'menu-item', onclick: () => { close(); importBackup(); }, html: icon('upload') }, t('importData')),

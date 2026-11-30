@@ -317,6 +317,7 @@ export function parseFile(pages, fileName) {
     if (iso.bom.totalSpools != null && labelSpools.size !== iso.bom.totalSpools)
       iso.warnings.push({ key: 'spoolCount', found: labelSpools.size, stated: iso.bom.totalSpools });
     if (!iso.bom.rows.length) iso.warnings.push({ key: 'noBom' });
+    if (!iso.sheets.some(sh => sh.items.length)) iso.warnings.push({ key: 'noItems' });
   }
   // His file names carry the ISO number, so the file name is the primary source:
   // a single-ISO file takes its number from the name (the OCR'd title block is

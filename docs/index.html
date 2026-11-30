@@ -4,16 +4,37 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b2d29">
+<meta http-equiv="cache-control" content="no-cache">
+<script>
+  // Build check: GitHub Pages caches HTML for up to 10 minutes, which left the
+  // phone running an old build after an update. If the deployed build is newer
+  // than this page, reload once with a cache-busting query.
+  (function () {
+    var BUILD = '11';
+    try {
+      if (sessionStorage.getItem('cd.reloaded') === BUILD) return;
+      fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.v && String(d.v) !== BUILD) {
+            sessionStorage.setItem('cd.reloaded', String(d.v));
+            location.replace(location.pathname + '?b=' + encodeURIComponent(d.v));
+          }
+        })
+        .catch(function () {});
+    } catch (e) {}
+  })();
+</script>
 <title>CheckDown</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=10">
+<link rel="stylesheet" href="app.css?v=11">
 </head>
 <body>
 <div id="app" aria-live="polite"></div>
 <div id="overlay-root"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
-<script type="module" src="main.js?v=10"></script>
+<script type="module" src="main.js?v=11"></script>
 </body>
 </html>
 

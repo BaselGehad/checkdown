@@ -304,7 +304,8 @@ export function parseFile(pages, fileName) {
     if (b.rows.length > iso.bom.rows.length) iso.bom.rows = b.rows;
     if (b.totalSpools != null) iso.bom.totalSpools = b.totalSpools;
     const sk = sketch(page, iso.bom.rows);
-    iso.sheets.push({ n: tb.sheet || iso.sheets.length + 1, items: sk.items, conts: sk.conts });
+    iso.sheets.push({ n: tb.sheet || iso.sheets.length + 1, items: sk.items, conts: sk.conts,
+      pw: page.w, ph: page.h, rot: page.rot || 0, page: page.page, img: page.img || null });
   }
   for (const iso of isos.values()) {
     iso.sheets.sort((a, b) => a.n - b.n);

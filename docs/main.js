@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=15';
-import { store, settings, applySettings } from './store.js?v=15';
-import { parseFile } from './parser.js?v=15';
-import * as V from './views.js?v=15';
+import { t, setLang, getLang } from './i18n.js?v=16';
+import { store, settings, applySettings } from './store.js?v=16';
+import { parseFile } from './parser.js?v=16';
+import * as V from './views.js?v=16';
 
 applySettings();
 
@@ -205,6 +205,21 @@ async function ocrPage(page, onProgress, capPx) {
   return { items, avg, w: 1684, h: 1191 };
 }
 
+// Render one page to a JPEG data URL so the drawing screen can show the real
+// ISO page without keeping the whole PDF around.
+async function pageThumb(page, maxW = 1400) {
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(2, maxW / Math.max(base.width, base.height));
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return c.toDataURL('image/jpeg', 0.72);
+}
+
 async function readPdf(file, onStep) {
   const buf = await file.arrayBuffer();
   // standardFontDataUrl matters: the rev-0 ISOs use Arial/Tahoma/Courier
@@ -247,12 +262,14 @@ async function readPdf(file, onStep) {
             if (o2.items.length > o.items.length) o = o2;
           } catch (e) {}
         }
-        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length }); continue; }
-        pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length });
+        const thumb = await pageThumb(page).catch(() => null);
+        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 }); continue; }
+        pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 });
         continue;
       } catch (e) { /* keep as unreadable below */ }
     }
-    pages.push({ page: p, w: page.view[2], h: page.view[3], items });
+    const thumb = await pageThumb(page).catch(() => null);
+    pages.push({ page: p, w: page.view[2], h: page.view[3], items, img: thumb, rot: page.rotate || 0 });
   }
   return pages;
 }
@@ -304,6 +321,7 @@ export async function route() {
     else if (parts[0] === 'tab') await V.tabView(app, parts[1]);
     else if (parts[0] === 'sub') await V.subView(app, parts[1], decodeURIComponent(parts[2] || ''));
     else if (parts[0] === 'iso') await V.isoView(app, decodeURIComponent(parts[1]));
+    else if (parts[0] === 'draw') await V.drawingView(app, decodeURIComponent(parts[1]));
     else if (parts[0] === 'sheet') await V.sheetView(app, decodeURIComponent(parts[1]), +parts[2], parts[3]);
     else if (parts[0] === 'report') await V.reportView(app, decodeURIComponent(parts[1]));
     else await V.home(app);

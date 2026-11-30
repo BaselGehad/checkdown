@@ -318,10 +318,18 @@ export function parseFile(pages, fileName) {
       iso.warnings.push({ key: 'spoolCount', found: labelSpools.size, stated: iso.bom.totalSpools });
     if (!iso.bom.rows.length) iso.warnings.push({ key: 'noBom' });
   }
-  // Fallback: his file names carry the ISO number, so a file whose title block
-  // never matched still produces an ISO instead of a dead end.
+  // His file names carry the ISO number, so the file name is the primary source:
+  // a single-ISO file takes its number from the name (the OCR'd title block is
+  // noisier), and a file whose title block never matched still produces an ISO
+  // instead of a dead end.
+  const guess = isoFromFileName(fileName);
+  if (guess && isos.size === 1) {
+    const only = [...isos.values()][0];
+    only.id = guess.isoId;
+    if (guess.subArea) only.subArea = guess.subArea;
+    only.fromFileName = true;
+  }
   if (!isos.size) {
-    const guess = isoFromFileName(fileName);
     if (guess) {
       isos.set('file:' + guess.isoId, {
         id: guess.isoId, fileName, subArea: guess.subArea, lineNo: null, rev: null,

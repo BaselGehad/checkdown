@@ -20,8 +20,22 @@ const isInt = s => /^\d+$/.test(s);
 
 function titleBlock(page) {
   const its = page.items;
-  const idLabel = its.find(i => /ISOMETRIC\s*ID/i.test(i.s));
-  if (!idLabel) return null;
+  // OCR splits the label as often as not ("ISOMETRIC" and "ID" as two words),
+  // so accept the split form too instead of losing the whole ISO.
+  let idLabel = its.find(i => /ISOMETRIC\s*ID/i.test(i.s));
+  if (!idLabel) {
+    const lab = its.find(i => /ISOMETRIC/i.test(i.s) &&
+      its.some(o => /^ID\b/i.test(o.s) && Math.abs(o.y - i.y) < 8 && o.x > i.x && o.x - i.x < 110));
+    if (lab) idLabel = { ...lab, s: lab.s + ' ID' };
+  }
+  if (!idLabel) {
+    // Last resort for a cropped title block: the ISO number has a fixed shape
+    // and sits in that block, so take the best match there.
+    const cand = its.filter(i => i.tb && /^[A-Z0-9]{2,}-[A-Z0-9-]*\d{4,}/.test(i.s.replace(/\s/g, '')));
+    if (!cand.length) return null;
+    const isoId = cand[0].s.replace(/\s/g, '');
+    return { isoId, lineNo: null, unit: null, service: null, seq: null, subline: null, sheet: null, sheets: null, rev: null };
+  }
   const idVal = its.find(i => i.x > idLabel.x && near(i, idLabel, 400, 4) && /-/.test(i.s) && /\d{5,}/.test(i.s));
   // label row: UNIT SERVICE SEQUENCE SUBLINE SHEET OF SHEETS REV (y below id), values row below it
   const labRow = its.filter(i => /^(UNIT|SERVICE|SEQUENCE|SEQUENCE N\. SUBLINE|SUBLINE|SHEET|OF SHEETS|REV)$/i.test(i.s) && i.y < idLabel.y - 8 && i.y > idLabel.y - 45);
@@ -285,7 +299,10 @@ export function parseFile(pages, fileName) {
       page = { ...page, items: expandOcrItems(page.items) };
       if ((page.ocrConf || 0) < 0.6) warnings.push({ page: page.page, key: 'ocrLow' });
     }
-    const tb = titleBlock(page);
+    // OCR words arrive split, so the title block is read from the joined
+    // phrases; the sketch keeps the raw words so nothing is counted twice.
+    const tbPage = page.ocr ? { ...page, items: expandOcrItems(page.items) } : page;
+    const tb = titleBlock(tbPage);
     if (!tb || !tb.isoId) { if (!cover) cover = page; else warnings.push({ page: page.page, key: 'noTitle' }); continue; }
     if (page.ocr) tb.isoId = cleanOcrId(tb.isoId);
     if (!tb.isoId) { warnings.push({ page: page.page, key: 'noTitle' }); continue; }

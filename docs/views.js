@@ -207,7 +207,7 @@ function manualIsoSheet(batch, files, app) {
     el('div', { class: 'sub', style: 'font-size:.82rem;color:var(--ink-soft);margin-bottom:8px' }, t('manualIsoNote')),
     inp,
     el('div', { class: 'btn-row' }, save, el('button', { class: 'big-btn secondary', onclick: close }, t('cancel'))));
-  root.append(el('div', { class: 'menu-backdrop', onclick: close }), box);
+  root.append(el('div', { class: 'sheet-backdrop', onclick: close }, box));
 }
 
 // ---------- pack view: sub-areas ----------
@@ -285,6 +285,7 @@ export async function subView(app, tabId, sub) {
 // ---------- ISO view: header info + sheets ----------
 export async function isoView(app, isoId) {
   const iso = await store.getIso(isoId);
+  if (!iso) { toast(t('noResults')); return home(app); }
   const rev = await store.getReview(isoId);
   const p = isoProgress(iso, rev);
   app.append(header({
@@ -499,7 +500,7 @@ function addItemSheet(iso, sheet, rerender) {
     el('div', { class: 'section-label' }, t('itemKind')),
     chips, inp,
     el('div', { class: 'btn-row' }, save, el('button', { class: 'big-btn secondary', onclick: close }, t('cancel'))));
-  root.append(el('div', { class: 'menu-backdrop', onclick: close }), box);
+  root.append(el('div', { class: 'sheet-backdrop', onclick: close }, box));
 }
 
 // ---------- punch bottom sheet ----------

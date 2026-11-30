@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=25';
-import { store, settings, applySettings } from './store.js?v=25';
-import { parseFile } from './parser.js?v=25';
-import * as V from './views.js?v=25';
+import { t, setLang, getLang } from './i18n.js?v=26';
+import { store, settings, applySettings } from './store.js?v=26';
+import { parseFile } from './parser.js?v=26';
+import * as V from './views.js?v=26';
 
 applySettings();
 
@@ -332,9 +332,18 @@ async function readPdf(file, onStep) {
         // say so plainly instead of pretending the sheet is empty.
         // Title block first: it is small, so it survives on a phone that
         // cannot hold the whole sheet, and it is what names the ISO.
+        // Step the crop size down until it reads: a big canvas can fail to
+        // allocate on a phone, and a failed render throws inside pdf.js.
         let tbItems = [];
-        try { const tbr = await ocrRegion(page, TB_RECT, TB_CAP_PX); tbItems = tbr.items; }
-        catch (e) { console.warn('[checkdown] title-block OCR failed on page ' + p + ':', e && e.message); }
+        for (const cap of [TB_CAP_PX, 2000, 1400]) {
+          try {
+            const tbr = await ocrRegion(page, TB_RECT, cap);
+            if (tbr.items.length) { tbItems = tbr.items; break; }
+            console.warn('[checkdown] title-block OCR read nothing at ' + cap + 'px on page ' + p);
+          } catch (e) {
+            console.warn('[checkdown] title-block OCR failed at ' + cap + 'px on page ' + p + ':', e && e.message);
+          }
+        }
         let o = null, ocrErr = null;
         const firstPx = OCR_FORCE_PX || OCR_FIRST_PX;
         try { o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), firstPx); }

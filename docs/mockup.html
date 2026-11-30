@@ -47,8 +47,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--ink);min-height:10
 .stage{position:relative;margin:0 12px;border-radius:var(--radius);overflow:hidden;background:var(--surface-2);
   border:1px solid var(--line);touch-action:none;height:min(44vh,330px)}
 .zoomer{position:absolute;inset:0;transform-origin:0 0;will-change:transform}
-.paper{position:absolute;left:0;top:50%;transform:translateY(-50%);width:100%;aspect-ratio:1684/1191;
-  background:var(--paper);display:block;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.paper{position:absolute;left:0;top:0;background:var(--paper);display:block;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 .paper svg{width:100%;height:100%;display:block}
 .hot{position:absolute;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:var(--open);
   color:#fff;font-size:.72rem;font-weight:700;display:grid;place-items:center;transform:translate(-50%,-50%) scale(var(--inv,1));
@@ -196,6 +195,14 @@ const ITEMS = [
 let sheet = 0, sel = null;
 const paper=document.getElementById('paper'), zoomer=document.getElementById('zoomer'), stage=document.getElementById('stage');
 
+function fitPaper(){
+  const r=1684/1191, sw=stage.clientWidth, sh=stage.clientHeight;
+  let w=sw, h=sw/r;
+  if(h>sh){ h=sh; w=sh*r; }
+  paper.style.width=w+'px'; paper.style.height=h+'px';
+  paper.style.left=((sw-w)/2)+'px'; paper.style.top=((sh-h)/2)+'px';
+}
+window.addEventListener('resize',()=>{fitPaper();});
 function render(){
   paper.innerHTML = drawing();
   const svg = paper.querySelector('svg');
@@ -240,7 +247,7 @@ document.getElementById('bd').addEventListener('click',e=>{if(e.target.id==='bd'
 document.querySelectorAll('#sheets .chip').forEach(c=>c.onclick=()=>{
   sheet=+c.dataset.sheet;
   document.querySelectorAll('#sheets .chip').forEach(x=>x.setAttribute('aria-pressed',x===c?'true':'false'));
-  resetView(); render();
+  resetView(); render(); fitPaper();
 });
 
 // ---- zoom / pan ----
@@ -302,7 +309,7 @@ document.getElementById('theme').onclick=()=>{
   h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
 };
 if(location.hash==='#sheet2'){sheet=1;document.querySelectorAll('#sheets .chip').forEach(x=>x.setAttribute('aria-pressed',x.dataset.sheet==='1'?'true':'false'));}
-render(); apply();
+render(); fitPaper(); apply();
 if(location.hash.indexOf('open')>-1){ setTimeout(()=>{ const d=document.querySelector('.hot[data-i="2"]'); if(d) open(ITEMS[0][2], d); }, 60); }
 </script>
 </body>

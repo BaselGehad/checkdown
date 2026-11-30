@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=18';
-import { store, settings } from './store.js?v=18';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=18';
-import { orderItems, isoFromFileName } from './parser.js?v=18';
+import { t, isRTL } from './i18n.js?v=20';
+import { store, settings } from './store.js?v=20';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=20';
+import { orderItems, isoFromFileName } from './parser.js?v=20';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -636,6 +636,16 @@ export async function drawingView(app, isoId) {
     const paper = el('div', { class: 'dwg-paper' });
     if (sheet.img) paper.append(el('img', { src: sheet.img, alt: '' }));
     else paper.append(el('div', { class: 'dwg-noimg' }, t('noPageImage')));
+    // The stage takes the page's own shape, so the drawing fills the screen
+    // instead of floating in an empty box.
+    const fitStage = () => {
+      const im = paper.querySelector('img');
+      if (!im || !im.naturalWidth) return;
+      const h = Math.round(stage.clientWidth * im.naturalHeight / im.naturalWidth);
+      stage.style.height = h + 'px';
+      paper.style.width = stage.clientWidth + 'px';
+      paper.style.height = h + 'px';
+    };
     const rot = sheet.rot || 0, pw = sheet.pw || 1684, ph = sheet.ph || 1191;
     const pos = it => {
       let x = it.x / pw, y = 1 - it.y / ph;
@@ -658,6 +668,8 @@ export async function drawingView(app, isoId) {
     });
     stage.append(paper);
     wrap.append(stage);
+    const im = paper.querySelector('img');
+    if (im) { if (im.complete) fitStage(); else im.onload = fitStage; }
     attachGestures(stage, paper);
     try { sessionStorage.setItem('cd.dwg.' + iso.id, String(idx)); } catch (e) {}
   };

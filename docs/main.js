@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=26';
-import { store, settings, applySettings } from './store.js?v=26';
-import { parseFile } from './parser.js?v=26';
-import * as V from './views.js?v=26';
+import { t, setLang, getLang } from './i18n.js?v=27';
+import { store, settings, applySettings } from './store.js?v=27';
+import { parseFile } from './parser.js?v=27';
+import * as V from './views.js?v=27';
 
 applySettings();
 
@@ -225,6 +225,35 @@ async function ocrPage(page, onProgress, capPx) {
   const avg = items.length ? items.reduce((a, w) => a + w.conf, 0) / items.length : 0;
   return { items, avg, w: 1684, h: 1191 };
 
+
+}
+
+// Render one page to a JPEG data URL so the drawing screen can show the real
+// ISO page without keeping the whole PDF around.
+async function pageThumb(page, maxW = (SMALL_DEVICE ? 1100 : 1400)) {
+  // A sheet without its image is useless: the drawing screen has nothing to
+  // show. So never give up after one try - step down the size, which costs less
+  // memory each time, and only return null when every size failed.
+  let lastErr = null;
+  for (const w of [maxW, 900, 640]) {
+    try {
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, w / Math.max(base.width, base.height));
+      const vp = page.getViewport({ scale });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const url = c.toDataURL('image/jpeg', 0.72);
+      if (url && url.length > 800) return url;
+    } catch (e) { lastErr = e; }
+  }
+  console.warn('[checkdown] page image failed:', lastErr && lastErr.message);
+  return null;
+}
+
 // OCR one rectangle of the page. The canvas holds only the crop, so the memory
 // cost is the crop's, not the page's, which is what lets a phone read the
 // title block at a resolution the full page could never fit.
@@ -265,33 +294,6 @@ async function ocrRegion(page, rect, capPx) {
   });
   const avg = items.length ? items.reduce((a, w) => a + w.conf, 0) / items.length : 0;
   return { items, avg };
-}
-}
-
-// Render one page to a JPEG data URL so the drawing screen can show the real
-// ISO page without keeping the whole PDF around.
-async function pageThumb(page, maxW = (SMALL_DEVICE ? 1100 : 1400)) {
-  // A sheet without its image is useless: the drawing screen has nothing to
-  // show. So never give up after one try - step down the size, which costs less
-  // memory each time, and only return null when every size failed.
-  let lastErr = null;
-  for (const w of [maxW, 900, 640]) {
-    try {
-      const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(2, w / Math.max(base.width, base.height));
-      const vp = page.getViewport({ scale });
-      const c = document.createElement('canvas');
-      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const url = c.toDataURL('image/jpeg', 0.72);
-      if (url && url.length > 800) return url;
-    } catch (e) { lastErr = e; }
-  }
-  console.warn('[checkdown] page image failed:', lastErr && lastErr.message);
-  return null;
 }
 
 async function readPdf(file, onStep) {

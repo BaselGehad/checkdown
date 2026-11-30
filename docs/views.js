@@ -1,8 +1,8 @@
 // CheckDown views: home/upload, pack, sub-area, ISO, sheet checklist, punch report.
-import { t, isRTL } from './i18n.js?v=20';
-import { store, settings } from './store.js?v=20';
-import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=20';
-import { orderItems, isoFromFileName } from './parser.js?v=20';
+import { t, isRTL } from './i18n.js?v=22';
+import { store, settings } from './store.js?v=22';
+import { el, toast, icon, header, importFiles, saveBatch } from './main.js?v=22';
+import { orderItems, isoFromFileName } from './parser.js?v=22';
 
 const enc = encodeURIComponent;
 const itemKey = (sheetN, it, idx) => `${sheetN}|${it.kind}|${it.label}|${idx}`;
@@ -607,8 +607,8 @@ export async function drawingView(app, isoId) {
   let idx = 0;
   try { const v = sessionStorage.getItem('cd.dwg.' + iso.id); if (v != null) idx = Math.min(sheets.length - 1, Math.max(0, +v)); } catch (e) {}
 
-  const allKeys = sheets.flatMap(s => s.items.map((it, i) => itemKey(s.n, it, i)));
   const counts = () => {
+    const allKeys = sheets.flatMap(s => s.items.map((it, i) => itemKey(s.n, it, i)));
     let done = 0, bad = 0;
     for (const k of allKeys) {
       const m = rev.items[k];
@@ -621,6 +621,19 @@ export async function drawingView(app, isoId) {
   const wrap = el('div');
   app.append(head, wrap);
 
+  // The screen opened with one copy of the sheets; items can change under it
+  // (added by hand, or the file read again), so re-read the ISO and repaint.
+  const reload = async () => {
+    try {
+      const fresh = await store.getIso(iso.id);
+      if (fresh && fresh.sheets && fresh.sheets.length) {
+        sheets.length = 0; sheets.push(...fresh.sheets);
+        idx = Math.min(idx, sheets.length - 1);
+      }
+    } catch (e) {}
+    paint();
+  };
+
   const paint = () => {
     const sheet = sheets[idx];
     const c = counts();
@@ -628,14 +641,17 @@ export async function drawingView(app, isoId) {
     head.append(header({
       title: shortIso(iso.id),
       back: '#/',
-      sub: `${t('sheet', { n: sheet.n })}/${iso.sheets.length} · ${c.done}/${c.total}` + (c.bad ? ` · ${c.bad} ${t('wrong')}` : ''),
+      sub: `${t('sheet', { n: sheet.n })}/${iso.sheets.length} · ` +
+        (c.total ? `${c.done}/${c.total}` + (c.bad ? ` · ${c.bad} ${t('wrong')}` : '') : t('noItemsShort')),
     }));
 
     wrap.innerHTML = '';
     const stage = el('div', { class: 'dwg-stage' });
     const paper = el('div', { class: 'dwg-paper' });
     if (sheet.img) paper.append(el('img', { src: sheet.img, alt: '' }));
-    else paper.append(el('div', { class: 'dwg-noimg' }, t('noPageImage')));
+    else paper.append(el('div', { class: 'dwg-noimg' },
+      el('div', { class: 'dwg-noimg-t' }, t('noPageImage')),
+      el('div', { class: 'dwg-noimg-h' }, t('noImageHint'))));
     // The stage takes the page's own shape, so the drawing fills the screen
     // instead of floating in an empty box.
     const fitStage = () => {
@@ -654,10 +670,18 @@ export async function drawingView(app, isoId) {
       else if (rot === 270) { const q = x; x = 1 - y; y = q; }
       return [x * 100, y * 100];
     };
+    // Items added by hand carry no position on the drawing; park them in a
+    // tidy row along the bottom edge so they are still tappable, never stacked
+    // on top of each other in the corner.
+    let manualSeen = 0;
+    const manualPos = () => {
+      const n = manualSeen++;
+      return [((120 + (n % 8) * 190) / 1684) * 100, (1 - (90 + Math.floor(n / 8) * 80) / 1191) * 100];
+    };
     sheet.items.forEach((it, i) => {
       const k = itemKey(sheet.n, it, i);
       const st = (rev.items[k] || {}).status || '';
-      const [x, y] = pos(it);
+      const [x, y] = it.manual ? manualPos() : pos(it);
       const b = el('button', {
         class: 'dwg-dot' + (st === 'match' ? ' ok' : (st ? ' bad' : '')),
         style: `left:${x.toFixed(2)}%;top:${y.toFixed(2)}%`,
@@ -668,6 +692,16 @@ export async function drawingView(app, isoId) {
     });
     stage.append(paper);
     wrap.append(stage);
+    // A sheet with no items must say so plainly and offer a way forward,
+    // instead of showing a drawing and a silent 0/0.
+    if (!sheet.items.length) {
+      wrap.append(el('div', { class: 'dwg-empty' },
+        el('div', { class: 'dwg-empty-t' }, t('noItemsSheet')),
+        el('div', { class: 'dwg-empty-h' }, t('noItemsHint')),
+        el('div', { class: 'dwg-empty-b' },
+          el('button', { class: 'big-btn', onclick: () => addItemSheet(iso, sheet, reload) }, '+ ' + t('addManually')),
+          el('button', { class: 'big-btn secondary', onclick: () => { location.hash = '#/iso/' + encodeURIComponent(iso.id); } }, t('itemsList')))));
+    }
     const im = paper.querySelector('img');
     if (im) { if (im.complete) fitStage(); else im.onload = fitStage; }
     attachGestures(stage, paper);

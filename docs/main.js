@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=11';
-import { store, settings, applySettings } from './store.js?v=11';
-import { parseFile } from './parser.js?v=11';
-import * as V from './views.js?v=11';
+import { t, setLang, getLang } from './i18n.js?v=12';
+import { store, settings, applySettings } from './store.js?v=12';
+import { parseFile } from './parser.js?v=12';
+import * as V from './views.js?v=12';
 
 applySettings();
 
@@ -131,6 +131,7 @@ function importBackup() {
 // scale 3 for A3 sheets and only bounds genuinely huge sheets (A0) so an older
 // phone cannot run out of memory on a 12000 px canvas.
 const OCR_MAX_PX = 3600;
+const OCR_RETRY_PX = 2200;
 const OCR_IDLE_MS = 180000;
 
 let tessWorkerPromise = null;
@@ -174,10 +175,10 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => terminateTesseract());
 }
 
-async function ocrPage(page, onProgress) {
+async function ocrPage(page, onProgress, capPx) {
   const worker = await loadTesseract();
   const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(3, Math.max(1.2, OCR_MAX_PX / Math.max(base.width, base.height)));
+  const scale = Math.min(3, Math.max(1.2, (capPx || OCR_MAX_PX) / Math.max(base.width, base.height)));
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height);
@@ -220,8 +221,19 @@ async function readPdf(file, onStep) {
     if (items.length < 40) {
       try {
         onStep && onStep(p, doc.numPages, 'ocr', 0);
-        const o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f));
-        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg }); continue; }
+        let o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f));
+        // A page that reads almost nothing is usually a render the phone could
+        // not hold in memory. Retry once smaller, which costs less memory, and
+        // keep whichever read more.
+        if (o.items.length < 40) {
+          try {
+            const o2 = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), OCR_RETRY_PX);
+            if (o2.items.length > o.items.length) o = o2;
+          } catch (e) {}
+        }
+        if (o.items.length >= 20) { pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length }); continue; }
+        pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length });
+        continue;
       } catch (e) { /* keep as unreadable below */ }
     }
     pages.push({ page: p, w: page.view[2], h: page.view[3], items });

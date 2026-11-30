@@ -336,8 +336,14 @@ export function parseFile(pages, fileName) {
       isos.set('file:' + guess.isoId, {
         id: guess.isoId, fileName, subArea: guess.subArea, lineNo: null, rev: null,
         sheetCount: null, header: {}, bom: { rows: [], totalSpools: null },
-        sheets: [{ n: 1, items: [], conts: [] }],
-        warnings: [{ key: 'fromFileName' }], manual: true,
+        // Keep the page itself even when no title block was read: the drawing
+        // screen must always have the sheet image, so the user can still look
+        // at the drawing and add items by hand.
+        sheets: (pages && pages.length
+          ? pages.map((pg, i) => ({ n: i + 1, items: [], conts: [], pw: pg.w, ph: pg.h,
+              rot: pg.rot || 0, page: pg.page, img: pg.img || null }))
+          : [{ n: 1, items: [], conts: [] }]),
+        warnings: [{ key: 'fromFileName' }, { key: 'noItems' }], manual: true,
       });
       warnings.push({ page: 1, key: 'fromFileName' });
     }

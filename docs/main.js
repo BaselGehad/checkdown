@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=22';
-import { store, settings, applySettings } from './store.js?v=22';
-import { parseFile } from './parser.js?v=22';
-import * as V from './views.js?v=22';
+import { t, setLang, getLang } from './i18n.js?v=23';
+import { store, settings, applySettings } from './store.js?v=23';
+import { parseFile } from './parser.js?v=23';
+import * as V from './views.js?v=23';
 
 applySettings();
 
@@ -140,6 +140,19 @@ const SMALL_DEVICE = (typeof navigator !== 'undefined') &&
   ((navigator.deviceMemory || 8) <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || ''));
 const OCR_FIRST_PX = SMALL_DEVICE ? 1800 : OCR_MAX_PX;
 const OCR_SMALL_PX = 1300;
+
+// A scanned A3 sheet cannot be OCR'd whole on a low-memory phone, but the
+// title block (ISO number, sheet, rev) sits in one small corner. Read that
+// corner on its own at high resolution - a small canvas the phone can hold -
+// and read the rest of the page at whatever size it can manage.
+const TB_RECT = { x0: 0.62, y0: 0.68, x1: 1, y1: 1 };   // fractions of the displayed page
+const TB_CAP_PX = 1800;
+// Debug knob: ?ocrpx=1200 forces the full-page pass to that width, to see what
+// a weak phone would read.
+const OCR_FORCE_PX = (() => {
+  try { const v = +(new URLSearchParams(location.search).get('ocrpx') || 0); return v >= 600 ? v : 0; }
+  catch (e) { return 0; }
+})();
 const OCR_IDLE_MS = 180000;
 
 let tessWorkerPromise = null;
@@ -211,6 +224,48 @@ async function ocrPage(page, onProgress, capPx) {
   }));
   const avg = items.length ? items.reduce((a, w) => a + w.conf, 0) / items.length : 0;
   return { items, avg, w: 1684, h: 1191 };
+
+// OCR one rectangle of the page. The canvas holds only the crop, so the memory
+// cost is the crop's, not the page's, which is what lets a phone read the
+// title block at a resolution the full page could never fit.
+async function ocrRegion(page, rect, capPx) {
+  const worker = await loadTesseract();
+  const base = page.getViewport({ scale: 1 });          // displayed frame, rotation applied
+  const dispW = base.width, dispH = base.height;
+  const cw = Math.max(1, (rect.x1 - rect.x0) * dispW);
+  const ch = Math.max(1, (rect.y1 - rect.y0) * dispH);
+  const scale = Math.min(5, Math.max(1, (capPx || TB_CAP_PX) / cw));
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(cw * scale); canvas.height = Math.round(ch * scale);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Shift the render so the crop's top-left lands on the canvas origin.
+  await page.render({ canvasContext: ctx, viewport: vp,
+    transform: [1, 0, 0, 1, -rect.x0 * dispW * scale, -rect.y0 * dispH * scale] }).promise;
+  let res;
+  try { res = await worker.recognize(canvas, {}, { tsv: true, text: false, blocks: false }); }
+  finally { ocrLogger = null; }
+  const rows = (res.data.tsv || '').split('\n').slice(1).map(l => l.split('\t'));
+  const words = rows.filter(r => r[0] === '5' && r[11] && r[11].trim());
+  const fx = 1684 / dispW, fy = 1191 / dispH;
+  const items = words.map(r => {
+    const dx = rect.x0 * dispW + (+r[6]) / scale;
+    const dy = rect.y0 * dispH + (+r[7]) / scale;
+    return {
+      s: r[11].trim(),
+      x: Math.round(dx * fx * 10) / 10,
+      y: Math.round((dispH - (dy + (+r[9]) / scale)) * fy * 10) / 10,
+      w: Math.round((+r[8]) / scale * fx * 10) / 10,
+      h: Math.round((+r[9]) / scale * fy * 10) / 10,
+      conf: Math.max(0, +r[10]) / 100,
+      tb: 1,
+    };
+  });
+  const avg = items.length ? items.reduce((a, w) => a + w.conf, 0) / items.length : 0;
+  return { items, avg };
+}
 }
 
 // Render one page to a JPEG data URL so the drawing screen can show the real
@@ -275,8 +330,14 @@ async function readPdf(file, onStep) {
         // never fits). That is not a dead end: try once at a smaller size
         // before falling back, and remember that it failed so the screen can
         // say so plainly instead of pretending the sheet is empty.
+        // Title block first: it is small, so it survives on a phone that
+        // cannot hold the whole sheet, and it is what names the ISO.
+        let tbItems = [];
+        try { const tbr = await ocrRegion(page, TB_RECT, TB_CAP_PX); tbItems = tbr.items; }
+        catch (e) { console.warn('[checkdown] title-block OCR failed on page ' + p + ':', e && e.message); }
         let o = null, ocrErr = null;
-        try { o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), OCR_FIRST_PX); }
+        const firstPx = OCR_FORCE_PX || OCR_FIRST_PX;
+        try { o = await ocrPage(page, f => onStep && onStep(p, doc.numPages, 'ocr', f), firstPx); }
         catch (e) { ocrErr = e; }
         // A page that reads almost nothing is usually a render the phone could
         // not hold in memory. Retry once smaller and keep whichever read more.
@@ -287,8 +348,11 @@ async function readPdf(file, onStep) {
           } catch (e) { ocrErr = ocrErr || e; }
         }
         const thumb = await pageThumb(page);
-        if (o) {
-          pages.push({ page: p, w: o.w, h: o.h, items: o.items, ocr: true, ocrConf: o.avg, ocrWords: o.items.length, img: thumb, rot: page.rotate || 0 });
+        if (o || tbItems.length) {
+          const pageItems = (o ? o.items : items).concat(tbItems);
+          pages.push({ page: p, w: 1684, h: 1191, items: pageItems, ocr: true, ocrConf: o ? o.avg : 0,
+            ocrWords: o ? o.items.length : 0, tbWords: tbItems.length, ocrFail: !o,
+            img: thumb, rot: page.rotate || 0 });
           continue;
         }
         console.warn('[checkdown] OCR failed on page ' + p + ':', ocrErr && ocrErr.message);

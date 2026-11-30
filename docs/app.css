@@ -53,7 +53,15 @@ a { color: var(--accent-strong); }
   background: var(--surface-2); border: 1px solid var(--line); height: calc(100vh - 190px); min-height: 320px; }
 .dwg-paper { position: absolute; left: 0; top: 0; background: #fff; transform-origin: 0 0; will-change: transform; }
 .dwg-paper img { display: block; width: 100%; height: 100%; }
-.dwg-noimg { padding: 20px; font-size: .8rem; color: var(--ink-soft); }
+.dwg-noimg { padding: 22px 18px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 6px; }
+.dwg-noimg-t { font-size: .86rem; font-weight: 700; color: var(--ink); }
+.dwg-noimg-h { font-size: .74rem; line-height: 1.5; }
+.dwg-empty { margin: 10px 12px 18px; padding: 14px; border-radius: 14px; background: var(--surface);
+  border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.dwg-empty-t { font-size: .84rem; font-weight: 700; }
+.dwg-empty-h { font-size: .74rem; line-height: 1.5; color: var(--ink-soft); }
+.dwg-empty-b { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.dwg-empty-b .big-btn { flex: 1 1 auto; margin: 0; font-size: .78rem; padding: 10px 12px; }
 .dwg-dot { position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff;
   background: var(--accent); color: #fff; font-size: .62rem; font-weight: 700; display: grid; place-items: center;
   transform: translate(-50%, -50%) scale(var(--inv, 1)); box-shadow: 0 2px 5px rgba(0,0,0,.35); padding: 0; }

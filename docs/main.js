@@ -1,8 +1,8 @@
 // CheckDown boot + hash router + PDF loading + import flow.
-import { t, setLang, getLang } from './i18n.js?v=23';
-import { store, settings, applySettings } from './store.js?v=23';
-import { parseFile } from './parser.js?v=23';
-import * as V from './views.js?v=23';
+import { t, setLang, getLang } from './i18n.js?v=25';
+import { store, settings, applySettings } from './store.js?v=25';
+import { parseFile } from './parser.js?v=25';
+import * as V from './views.js?v=25';
 
 applySettings();
 
@@ -146,7 +146,7 @@ const OCR_SMALL_PX = 1300;
 // corner on its own at high resolution - a small canvas the phone can hold -
 // and read the rest of the page at whatever size it can manage.
 const TB_RECT = { x0: 0.62, y0: 0.68, x1: 1, y1: 1 };   // fractions of the displayed page
-const TB_CAP_PX = 1800;
+const TB_CAP_PX = 3000;
 // Debug knob: ?ocrpx=1200 forces the full-page pass to that width, to see what
 // a weak phone would read.
 const OCR_FORCE_PX = (() => {
@@ -234,7 +234,7 @@ async function ocrRegion(page, rect, capPx) {
   const dispW = base.width, dispH = base.height;
   const cw = Math.max(1, (rect.x1 - rect.x0) * dispW);
   const ch = Math.max(1, (rect.y1 - rect.y0) * dispH);
-  const scale = Math.min(5, Math.max(1, (capPx || TB_CAP_PX) / cw));
+  const scale = Math.min(7, Math.max(1, (capPx || TB_CAP_PX) / cw));
   const vp = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(cw * scale); canvas.height = Math.round(ch * scale);
@@ -349,7 +349,10 @@ async function readPdf(file, onStep) {
         }
         const thumb = await pageThumb(page);
         if (o || tbItems.length) {
-          const pageItems = (o ? o.items : items).concat(tbItems);
+          // Title-block words come first: they are the ones that name the ISO,
+          // and a low-resolution full-page read must not shadow them.
+          const pageItems = tbItems.concat(o ? o.items : items);
+          console.info('[checkdown] page ' + p + ': titleblock words ' + tbItems.length + ', page words ' + (o ? o.items.length : items.length));
           pages.push({ page: p, w: 1684, h: 1191, items: pageItems, ocr: true, ocrConf: o ? o.avg : 0,
             ocrWords: o ? o.items.length : 0, tbWords: tbItems.length, ocrFail: !o,
             img: thumb, rot: page.rotate || 0 });
